@@ -343,7 +343,7 @@ export default function App() {
         {view === 'screenshare' && (
           <ScreenShare units={units} broadcasting={broadcasting} setBroadcasting={setBroadcasting}
             preview={bcPreview} stats={bcStats} watching={bcWatch} sources={sources} info={bcInfo} labState={bcState}
-            can={can} />
+            can={can} link={link} />
         )}
         {view === 'remote' && (
           <RemoteControl unit={selectedUnit} thumb={selected ? thumbs[selected.unitId] : null}

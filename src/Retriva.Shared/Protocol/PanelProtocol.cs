@@ -417,6 +417,7 @@ public sealed record BroadcastGrant
     /// <summary>Alamat dan port tujuan aliran unicast dari panel ke Superadmin.</summary>
     public string? RelayHost { get; init; }
     public int RelayPort { get; init; }
+    public int ServerPort { get; init; } = 8443;
 
     /// <summary>
     /// Peringatan yang perlu ditampilkan sebelum siaran dimulai, misalnya bahwa

@@ -180,6 +180,9 @@ public sealed record StartBroadcastCommand : AgentCommand
     /// mereka yang dapat menutupnya.
     /// </summary>
     public string[] FullscreenUnits { get; init; } = [];
+    public bool UseWebRtc { get; init; } = true;
+    public string? ServerHost { get; init; }
+    public int? ServerPort { get; init; }
 }
 
 public sealed record StopBroadcastCommand : AgentCommand;

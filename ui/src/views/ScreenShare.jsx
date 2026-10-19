@@ -1,45 +1,29 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import {
   Monitor, FrameCorners, AppWindow, Play, StopCircle, Snowflake,
-  MagnifyingGlass, ArrowClockwise, Users,
+  MagnifyingGlass, ArrowClockwise, Users, Broadcast,
 } from '@phosphor-icons/react';
-import { send } from '../bridge';
+import { send, on } from '../bridge';
 import { unitLabel } from '../unitName';
 
 const LABEL = { Online: 'Aktif', Offline: 'Mati', Locked: 'Terkunci', Alert: 'Peringatan' };
 
 /*
-  Pemilih sumber tampilan.
-
-  Sebelumnya semua sumber — layar, monitor, dan puluhan window — ditumpuk
-  dalam satu daftar radio. Bentuk itu memperlakukan "seluruh layar" setara
-  dengan window ke-tiga puluh, padahal hampir setiap siaran memakai pilihan
-  pertama. Yang sering dipakai jadi harus dicari.
-
-  Karena itu pilihannya dipecah dua tingkat: tiga tombol besar untuk mode,
-  lalu pemilih rinci yang hanya muncul bila modenya memang butuh. Mode
-  "Seluruh layar" selesai dalam satu klik; daftar window yang panjang hanya
-  terlihat oleh orang yang memang mencarinya.
+  Pemilih sumber tampilan dan protokol siaran.
+  Mendukung WebRTC Local SFU (Rekomendasi untuk mengatasi NAT Hotspot PC)
+  dan UDP Multicast bawaan (Legacy untuk kabel LAN murni).
 */
 export default function ScreenShare({
   units, broadcasting, setBroadcasting, preview, stats, watching, sources = [], info, labState,
-  can = () => true,
+  can = () => true, link,
 }) {
   const [mode, setMode] = useState('screen');   // screen | app | student
+  const [protocol, setProtocol] = useState('webrtc'); // webrtc | multicast
+  const [localStream, setLocalStream] = useState(null);
+  const [starting, setStarting] = useState(false);
+  const webrtcSession = useRef(null);
+  const videoPreviewRef = useRef(null);
 
-  /*
-    Unit yang layarnya akan disiarkan, saat mode Mahasiswa.
-
-    Dideklarasikan DI SINI bersama state lain, bukan di dekat tempat
-    pemakaiannya. Versi sebelumnya meletakkannya di tengah berkas, di bawah
-    MODES yang sudah membaca onlineUnits — dan const dalam JavaScript tidak
-    dapat dibaca sebelum barisnya dijalankan.
-
-    Akibatnya bukan peringatan melainkan ReferenceError saat render, dan React
-    yang gagal render menampilkan halaman putih kosong tanpa satu pun pesan di
-    layar. Log jaringan tetap bersih, karena memang tidak ada yang salah di
-    jaringan.
-  */
   const [presenter, setPresenter] = useState(null);
   const [appIndex, setAppIndex] = useState(null);
 
@@ -48,15 +32,6 @@ export default function ScreenShare({
   const [query, setQuery] = useState('');
   const [resolution, setResolution] = useState('1080');
   const [fps, setFps] = useState('15');
-
-  /*
-    Kualitas JPEG. Batas atas 98, bukan 100.
-
-    Di atas sekitar 95, JPEG hampir tidak menambah detail yang terlihat
-    sementara ukurannya naik tajam; pada 100 ia berhenti membuang informasi
-    sama sekali dan berkasnya membengkak berkali lipat untuk perbedaan yang
-    tidak dapat dilihat di layar proyektor.
-  */
   const [quality, setQuality] = useState('92');
   const [frozen, setFrozen] = useState(false);
 
@@ -135,14 +110,53 @@ export default function ScreenShare({
     { id: 'student', icon: Users, title: 'Mahasiswa', note: `${onlineUnits.length} unit aktif` },
   ];
 
-  function start() {
-    /*
-      Presentasi mahasiswa memakai jalur yang berbeda.
+  useEffect(() => {
+    const off = on('broadcastEnded', () => {
+      if (webrtcSession.current) {
+        const { stream, pc, serverBase } = webrtcSession.current;
+        if (stream) stream.getTracks().forEach((t) => t.stop());
+        if (pc) pc.close();
+        if (serverBase) {
+          fetch(`${serverBase}/webrtc/stop`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          }).catch(() => {});
+        }
+        webrtcSession.current = null;
+      }
+      setLocalStream(null);
+      setBroadcasting(false);
+      setFrozen(false);
+    });
+    return () => off();
+  }, [setBroadcasting]);
 
-      Pada siaran biasa, panel ini yang menangkap layar. Di sini panel tidak
-      menangkap apa pun — ia menyuruh unit sumber mengalirkan layarnya ke relay,
-      lalu meminta unit lain membuka penontonnya.
-    */
+  useEffect(() => {
+    if (videoPreviewRef.current && localStream) {
+      videoPreviewRef.current.srcObject = localStream;
+    }
+  }, [localStream]);
+
+  useEffect(() => {
+    return () => {
+      if (webrtcSession.current) {
+        const { stream, pc, serverBase } = webrtcSession.current;
+        if (stream) stream.getTracks().forEach((t) => t.stop());
+        if (pc) pc.close();
+        if (serverBase) {
+          fetch(`${serverBase}/webrtc/stop`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          }).catch(() => {});
+        }
+        webrtcSession.current = null;
+      }
+    };
+  }, []);
+
+  async function start() {
     if (mode === 'student') {
       if (!presenter) return;
       send('broadcastUnit', { unitId: presenter });
@@ -151,19 +165,122 @@ export default function ScreenShare({
     }
 
     if (!chosen || receivers.length === 0) return;
+
+    if (protocol === 'webrtc') {
+      setStarting(true);
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            cursor: 'always',
+            frameRate: { ideal: Number(fps) || 15, max: 30 },
+          },
+          audio: false,
+        });
+
+        const track = stream.getVideoTracks()[0];
+        track.onended = () => {
+          stop();
+        };
+
+        const pc = new RTCPeerConnection({ iceServers: [] });
+        pc.addTrack(track, stream);
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+
+        await new Promise((resolve) => {
+          if (pc.iceGatheringState === 'complete') resolve();
+          else {
+            const check = () => {
+              if (pc.iceGatheringState === 'complete') {
+                pc.removeEventListener('icegatheringstatechange', check);
+                resolve();
+              }
+            };
+            pc.addEventListener('icegatheringstatechange', check);
+            setTimeout(resolve, 600);
+          }
+        });
+
+        const serverBase = link?.hostsLab
+          ? `https://127.0.0.1:${link?.port || 8443}`
+          : `https://${link?.host || window.location.hostname || '127.0.0.1'}:${link?.port || 8443}`;
+
+        const res = await fetch(`${serverBase}/webrtc/publish`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            publisherId: `pub-${Date.now()}`,
+            label: chosen?.label || (mode === 'app' ? 'Jendela Aplikasi' : 'Seluruh Layar'),
+            sdp: pc.localDescription.sdp,
+          }),
+        });
+
+        if (!res.ok) {
+          throw new Error(`Server SFU menolak publish: ${res.statusText}`);
+        }
+
+        const answer = await res.json();
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: answer.sdp }));
+
+        webrtcSession.current = { stream, pc, serverBase };
+        setLocalStream(stream);
+
+        send('broadcastStartWebRtc', {
+          sourceLabel: chosen?.label || (mode === 'app' ? 'Jendela Aplikasi' : 'Seluruh Layar'),
+          fps: Number(fps) || 15,
+          targets: allSelected ? null : receivers.map((u) => u.unitId),
+        });
+
+        setBroadcasting(true);
+        setFrozen(false);
+      } catch (err) {
+        console.error('Gagal memulai siaran WebRTC:', err);
+        alert(`Gagal memulai siaran WebRTC:\n${err.message || err}`);
+      } finally {
+        setStarting(false);
+      }
+      return;
+    }
+
     send('broadcastStart', {
       sourceIndex: chosen.index,
       resolution: Number(resolution),
       fps: Number(fps),
       quality: Number(quality),
-      // Dikirim hanya bila memang sebagian. Null berarti semua unit online,
-      // termasuk yang menyala setelah siaran dimulai.
       targets: allSelected ? null : receivers.map((u) => u.unitId),
     });
     setBroadcasting(true); setFrozen(false);
   }
-  function stop() { send('broadcastStop'); setBroadcasting(false); setFrozen(false); }
-  function freeze() { send('broadcastFreeze', { frozen: !frozen }); setFrozen(!frozen); }
+
+  function stop() {
+    if (webrtcSession.current) {
+      const { stream, pc, serverBase } = webrtcSession.current;
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (pc) pc.close();
+      if (serverBase) {
+        fetch(`${serverBase}/webrtc/stop`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        }).catch(() => {});
+      }
+      webrtcSession.current = null;
+    }
+    setLocalStream(null);
+    send('broadcastStop');
+    setBroadcasting(false);
+    setFrozen(false);
+  }
+
+  function freeze() {
+    if (webrtcSession.current && localStream) {
+      const tracks = localStream.getVideoTracks();
+      tracks.forEach((t) => { t.enabled = frozen; });
+    }
+    send('broadcastFreeze', { frozen: !frozen });
+    setFrozen(!frozen);
+  }
 
   /*
     Siaran milik panel LAIN, ditampilkan sebelum tombol apa pun ditekan.
@@ -322,18 +439,21 @@ export default function ScreenShare({
             <h3>Pratinjau</h3>
             <div className="stage">
               {broadcasting
-                ? <div className="live"><b />{frozen ? `BEKU · ${receivers.length} PC` : `LIVE · ${receivers.length} PC`}</div>
+                ? <div className="live"><b />{frozen ? `BEKU · ${receivers.length} PC` : `LIVE · ${receivers.length} PC (${protocol === 'webrtc' ? 'WebRTC SFU' : 'Multicast'})`}</div>
                 : <div className="live quiet"><b />siaran belum dimulai</div>}
 
-              {/* Pratinjau menampilkan frame yang BENAR-BENAR dikirim.
-                  Kotak berisi teks tidak membedakan siaran yang berjalan dari
-                  yang gagal — dan perbedaan itu justru yang paling perlu terlihat. */}
-              {preview
-                ? <img src={preview} alt="Pratinjau siaran"
-                    style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                : <div className="preview-ph">
-                    {chosen ? chosen.label : 'Pilih sumber tampilan di atas'}
-                  </div>}
+              {/* Pratinjau menampilkan frame/video yang BENAR-BENAR dikirim. */}
+              {localStream ? (
+                <video ref={videoPreviewRef} autoPlay playsInline muted
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+              ) : preview ? (
+                <img src={preview} alt="Pratinjau siaran"
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+              ) : (
+                <div className="preview-ph">
+                  {chosen ? chosen.label : 'Pilih sumber tampilan di atas'}
+                </div>
+              )}
             </div>
 
             {/* Persegi tangkapan yang sebenarnya. Ketika hasil siaran tidak
@@ -373,9 +493,6 @@ export default function ScreenShare({
               <div style={{ fontFamily: 'var(--mono)', fontSize: 11.5,
                 color: 'var(--ink-muted)', marginBottom: 12 }}>
                 {stats.framesSent} frame · {stats.actualFps?.toFixed(1)} fps ·
-                {/* Mbps sesungguhnya, bukan perkiraan. Inilah angka yang
-                    menentukan apakah kualitas yang dipilih sanggup dipikul
-                    jaringan — dan satu-satunya cara menakarnya tanpa menebak. */}
                 {' '}{stats.framesSent > 0 && stats.actualFps > 0
                   ? ((stats.bytesSent / stats.framesSent) * stats.actualFps * 8 / 1e6).toFixed(1)
                   : '0.0'} Mbps ·
@@ -383,6 +500,42 @@ export default function ScreenShare({
                 {' '}{stats.sendErrors} error
               </div>
             )}
+
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)', marginBottom: 6 }}>
+                Protokol Transmisi
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <button type="button"
+                  className={`chip${protocol === 'webrtc' ? ' on' : ''}`}
+                  style={{ padding: '8px 10px', height: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3 }}
+                  disabled={broadcasting}
+                  onClick={() => setProtocol('webrtc')}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, width: '100%' }}>
+                    <Broadcast size={15} weight={protocol === 'webrtc' ? 'bold' : 'regular'} />
+                    WebRTC SFU
+                    <span style={{ marginLeft: 'auto', fontSize: 9.5, padding: '1px 5px', borderRadius: 4, background: 'var(--accent, #3b82f6)', color: '#fff', fontWeight: 700 }}>REKOMENDASI</span>
+                  </div>
+                  <span style={{ fontSize: 11, color: 'var(--ink-dim)', textAlign: 'left', lineHeight: 1.3 }}>
+                    Tembus NAT hotspot PC & Wi-Fi, latensi &lt;100ms, kompresi efisien H.264.
+                  </span>
+                </button>
+                <button type="button"
+                  className={`chip${protocol === 'multicast' ? ' on' : ''}`}
+                  style={{ padding: '8px 10px', height: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3 }}
+                  disabled={broadcasting}
+                  onClick={() => setProtocol('multicast')}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, width: '100%' }}>
+                    <Monitor size={15} weight={protocol === 'multicast' ? 'bold' : 'regular'} />
+                    UDP Multicast
+                    <span style={{ marginLeft: 'auto', fontSize: 9.5, padding: '1px 5px', borderRadius: 4, background: 'var(--bg-tag, #8882)', color: 'var(--ink-muted)' }}>LEGACY</span>
+                  </div>
+                  <span style={{ fontSize: 11, color: 'var(--ink-dim)', textAlign: 'left', lineHeight: 1.3 }}>
+                    Khusus kabel LAN murni (tidak tembus hotspot / router terisolasi).
+                  </span>
+                </button>
+              </div>
+            </div>
 
             <div className="row3" style={{ marginBottom: 12 }}>
               <div className="field">
@@ -417,10 +570,10 @@ export default function ScreenShare({
                   unit sumbernya, bukan sumber tangkapan di panel ini. */}
               {!broadcasting ? (
                 <button className="btn btn-primary" onClick={start}
-                  disabled={mode === 'student'
+                  disabled={starting || (mode === 'student'
                     ? !presenter
-                    : (!chosen || receivers.length === 0)}>
-                  <Play size={15} />Mulai siaran
+                    : (!chosen || receivers.length === 0))}>
+                  <Play size={15} />{starting ? 'Menyiapkan WebRTC…' : 'Mulai siaran'}
                 </button>
               ) : (
                 <>

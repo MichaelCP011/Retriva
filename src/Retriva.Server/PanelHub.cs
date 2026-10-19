@@ -567,6 +567,7 @@ public sealed class PanelHub(
                 : PanelProtocol.LoopbackHost,
 
             RelayPort = PanelProtocol.RelayPort,
+            ServerPort = config.ListenPort,
 
             // Peringatan, bukan penolakan.
             //

@@ -43,7 +43,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
-          files: release/RetrivaSetup.exe
+          files: |
+            release/RetrivaSetup.exe
+            release/RetrivaSetup-*.exe
           name: Retriva ${{ github.ref_name }}
           generate_release_notes: true
           draft: false

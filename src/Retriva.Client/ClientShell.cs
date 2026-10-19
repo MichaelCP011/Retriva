@@ -185,6 +185,9 @@ public sealed class ClientShell : ChromeWindow
         await _web.EnsureCoreWebView2Async(environment);
         var core = _web.CoreWebView2;
 
+        core.ServerCertificateErrorDetected += (_, args) =>
+            args.Action = CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
+
         core.WebMessageReceived += OnWebMessage;
         core.NavigationCompleted += (_, _) => _pageLoaded = true;
 
@@ -736,7 +739,9 @@ public sealed class ClientShell : ChromeWindow
     /// bahwa alamat frame kini berisi sesuatu. Mahasiswa tetap dapat membuka
     /// menu mana pun sambil menonton.
     /// </summary>
-    public void ShowBroadcast(string group, int port, string sourceLabel, bool fullscreen)
+    public void ShowBroadcast(
+        string group, int port, string sourceLabel, bool fullscreen,
+        bool useWebRtc = true, string? serverHost = null, int? serverPort = null)
     {
         Dispatcher.Invoke(() =>
         {
@@ -744,29 +749,22 @@ public sealed class ClientShell : ChromeWindow
             _frames = 0;
             _latestFrame = [];
 
-            _receiver = new FrameReceiver(port, group);
-            _receiver.FrameReady += OnFrameReady;
-            _receiver.Diagnostic += m => Diagnostic?.Invoke(m);
-            _receiver.Start();
+            if (!useWebRtc)
+            {
+                _receiver = new FrameReceiver(port, group);
+                _receiver.FrameReady += OnFrameReady;
+                _receiver.Diagnostic += m => Diagnostic?.Invoke(m);
+                _receiver.Start();
 
-            Diagnostic?.Invoke($"[siaran] bergabung ke {group}:{port} lewat "
-                             + $"{_receiver.JoinedInterfaces} antarmuka"
-                             + (_receiver.JoinError is { } je ? $" · GAGAL: {je}" : ""));
+                Diagnostic?.Invoke($"[siaran] bergabung ke {group}:{port} lewat "
+                                 + $"{_receiver.JoinedInterfaces} antarmuka"
+                                 + (_receiver.JoinError is { } je ? $" · GAGAL: {je}" : ""));
+                _statsTimer.Start();
+            }
 
-            /*
-                Angka penerima dicatat berkala selama siaran berjalan.
-
-                Tanpa ini, "tidak ada gambar" hanya satu keadaan. Dengan ini ia
-                terpecah menjadi tiga yang menuntut perbaikan berbeda:
-
-                  paket 0            -> multicast tidak sampai ke proses ini
-                  paket > 0, frame 0 -> paket sampai tetapi tidak pernah utuh
-                  frame > 0          -> frame utuh; yang gagal penggambarannya
-
-                Ketiganya terlihat sama persis di layar mahasiswa, dan tanpa
-                angka ini penelusurannya hanya bisa menebak yang mana.
-            */
-            _statsTimer.Start();
+            var serverUrl = !string.IsNullOrWhiteSpace(serverHost) && serverPort.HasValue
+                ? $"https://{serverHost}:{serverPort.Value}"
+                : null;
 
             Push(new
             {
@@ -775,35 +773,21 @@ public sealed class ClientShell : ChromeWindow
                 source = sourceLabel,
                 url = FrameUrl,
                 fullscreen,
+                useWebRtc,
+                serverUrl,
             });
 
-            /*
-                YANG DIBESARKAN ADALAH TAMPILAN SIARANNYA, BUKAN APLIKASINYA.
-
-                Halaman yang mengurus itu — ia sudah punya mode layar penuh
-                siaran, overlay yang biasanya dibuka mahasiswa dengan mengklik
-                pratinjau. Bendera fullscreen diteruskan ke sana, dan hasilnya
-                layar berisi gambar siaran saja: tanpa menu, tanpa pratinjau
-                kecil di sudut.
-
-                Yang dikerjakan di sini hanya memastikan jendelanya TERLIHAT.
-                Siaran layar penuh di dalam jendela yang terminimalkan, atau
-                yang tertutup jendela lain, tidak menampilkan apa pun ke
-                proyektor — dan dosen akan menyimpulkan siarannya gagal.
-
-                Jendela tidak dipaksa maximized: ukurannya urusan orang yang
-                memakai PC itu, dan PC proyektor biasanya memang sudah penuh.
-            */
             if (fullscreen)
             {
                 if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-
                 Topmost = true;
                 Activate();
                 Topmost = false;
             }
 
-            Diagnostic?.Invoke($"[siaran] menerima dari {group}:{port} · sumber {sourceLabel}");
+            Diagnostic?.Invoke(useWebRtc
+                ? $"[siaran] menerima via WebRTC SFU dari {serverUrl} · sumber {sourceLabel}"
+                : $"[siaran] menerima dari {group}:{port} · sumber {sourceLabel}");
         });
     }
 

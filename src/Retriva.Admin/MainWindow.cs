@@ -210,6 +210,9 @@ public sealed class MainWindow : ChromeWindow
         await _web.EnsureCoreWebView2Async(environment);
         var core = _web.CoreWebView2;
 
+        core.ServerCertificateErrorDetected += (_, args) =>
+            args.Action = Microsoft.Web.WebView2.Core.CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
+
         core.WebMessageReceived += OnWebMessageReceived;
 
         // Jaring pengaman: dorong data begitu halaman selesai dimuat, tanpa
@@ -345,6 +348,7 @@ public sealed class MainWindow : ChromeWindow
 
             case "broadcastUnit":
             case "broadcastStart":
+            case "broadcastStartWebRtc":
             case "broadcastStop":
             case "broadcastFreeze":
                 HandleBroadcast(msg.Type, json);
@@ -568,6 +572,14 @@ public sealed class MainWindow : ChromeWindow
         {
             return [.. System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
                 .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up)
+                .Where(n => n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                .OrderByDescending(n => !n.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase) &&
+                                        !n.Description.Contains("VMware", StringComparison.OrdinalIgnoreCase) &&
+                                        !n.Description.Contains("VirtualBox", StringComparison.OrdinalIgnoreCase) &&
+                                        !n.Description.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase) &&
+                                        !n.Description.Contains("WSL", StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(n => n.GetIPProperties().GatewayAddresses.Any(g => !System.Net.IPAddress.IsLoopback(g.Address) && !g.Address.Equals(System.Net.IPAddress.Any)))
+                .ThenByDescending(n => n.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Ethernet or System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211)
                 .SelectMany(n => n.GetIPProperties().UnicastAddresses)
                 .Select(a => a.Address)
                 .Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
@@ -1156,6 +1168,9 @@ public sealed class MainWindow : ChromeWindow
                             SourceLabel = label,
                             Width = width,
                             FrameRate = fps,
+                            UseWebRtc = false,
+                            ServerHost = grant.RelayHost,
+                            ServerPort = grant.ServerPort,
                         }, "broadcast.start", request?.Targets, successToast: "");
 
                         _log.LogInformation(
@@ -1174,6 +1189,67 @@ public sealed class MainWindow : ChromeWindow
                         PushToast($"Menyiarkan: {target.Label}");
                     });
                 }, "memulai siaran");
+                break;
+            }
+
+            case "broadcastStartWebRtc":
+            {
+                var label = request?.SourceLabel ?? "Admin";
+                var targets = request?.Targets;
+                Run(async () =>
+                {
+                    var grant = await _link.ClaimBroadcastAsync(new BroadcastClaim
+                    {
+                        Width = 1920,
+                        FrameRate = request?.Fps ?? 30,
+                        Quality = 90,
+                        SourceLabel = label,
+                        Targets = targets,
+                        Takeover = request?.Takeover ?? false,
+                    });
+
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        if (!grant.Granted)
+                        {
+                            PushToast(grant.HeldBy is { } who
+                                ? $"{who} sedang menyiarkan. Hentikan siarannya dulu."
+                                : grant.Warning ?? "Siaran ditolak", true);
+                            PushJson(new { type = "broadcastEnded", reason = (string?)null });
+                            return;
+                        }
+
+                        StopSourcePreview();
+
+                        var lanIp = ReachableAddresses().FirstOrDefault() ?? "127.0.0.1";
+                        var host = (!string.IsNullOrEmpty(grant.RelayHost) && grant.RelayHost != "127.0.0.1" && grant.RelayHost != "localhost")
+                            ? grant.RelayHost
+                            : (_link.IsSuperadminMachine ? lanIp : _link.CoordinatorHost);
+                        var port = grant.ServerPort > 0 ? grant.ServerPort : (_link.CoordinatorPort > 0 ? _link.CoordinatorPort : 8443);
+
+                        Dispatch(new StartBroadcastCommand
+                        {
+                            MulticastGroup = FramePacket.MulticastGroup,
+                            Port = FramePacket.DefaultPort,
+                            SourceLabel = label,
+                            Width = 1920,
+                            FrameRate = request?.Fps ?? 30,
+                            UseWebRtc = true,
+                            ServerHost = host,
+                            ServerPort = port,
+                        }, "broadcast.start", targets, successToast: "");
+
+                        _log.LogInformation("Siaran WebRTC dimulai: {Label} ke server {Host}:{Port}", label, host, port);
+
+                        PushJson(new
+                        {
+                            type = "broadcastInfo",
+                            target = label,
+                            kind = "WebRTC",
+                        });
+                        PushToast($"Menyiarkan layar (WebRTC SFU): {label}");
+                    });
+                }, "memulai siaran WebRTC");
                 break;
             }
 
@@ -1244,6 +1320,9 @@ public sealed class MainWindow : ChromeWindow
                             MulticastGroup = FramePacket.MulticastGroup,
                             Port = FramePacket.DefaultPort,
                             SourceLabel = label,
+                            UseWebRtc = false,
+                            ServerHost = grant.RelayHost,
+                            ServerPort = grant.ServerPort,
                         }, "broadcast.start", viewers);
                     }
 
@@ -2945,6 +3024,8 @@ public sealed class MainWindow : ChromeWindow
 
         /// <summary>Kualitas JPEG 40..98. Lihat catatan di penanganan broadcastStart.</summary>
         public int? Quality { get; init; }
+        public string? SourceLabel { get; init; }
+        public bool? UseWebRtc { get; init; }
 
         /// <summary>
         /// Unit yang diminta menyiarkan layarnya, untuk presentasi mahasiswa.

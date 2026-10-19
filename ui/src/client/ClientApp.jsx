@@ -161,35 +161,132 @@ const TITLES = {
   kemampuan mesin sendiri, dan antrean permintaan tidak pernah menumpuk pada PC
   yang sedang berat.
 */
-function LiveFrame({ url, onLoad }) {
-  const ref = useRef(null);
+function LiveFrame({ live, url, onLoad }) {
+  const useWebRtc = live?.useWebRtc ?? false;
+  const serverUrl = live?.serverUrl;
+  const targetUrl = url || live?.url;
+
+  const videoRef = useRef(null);
+  const imgRef = useRef(null);
   const alive = useRef(true);
   const [hasFrame, setHasFrame] = useState(false);
+  const [webrtcStatus, setWebrtcStatus] = useState('connecting');
 
   useEffect(() => {
     alive.current = true;
-    const img = ref.current;
-    if (!img) return undefined;
+    setHasFrame(false);
+    setWebrtcStatus('connecting');
 
-    let timer = 0;
-    const next = () => {
-      if (!alive.current) return;
-      // Jeda kecil menahan laju di sekitar 15 fps, laju siaran yang dikirim.
-      timer = setTimeout(() => {
-        if (alive.current && ref.current) ref.current.src = `${url}?t=${Date.now()}`;
-      }, 66);
-    };
+    if (useWebRtc && serverUrl) {
+      let pc = null;
+      let isMounted = true;
 
-    img.addEventListener('load', () => {
-      if (!hasFrame) setHasFrame(true);
-      onLoad?.();
-      next();
-    });
-    img.addEventListener('error', next);
-    img.src = `${url}?t=${Date.now()}`;
+      async function connectWebRtc() {
+        try {
+          pc = new RTCPeerConnection({ iceServers: [] });
 
-    return () => { alive.current = false; clearTimeout(timer); };
-  }, [url]);
+          pc.addTransceiver('video', { direction: 'recvonly' });
+
+          pc.ontrack = (event) => {
+            if (!isMounted) return;
+            const stream = (event.streams && event.streams[0])
+              ? event.streams[0]
+              : new MediaStream([event.track]);
+
+            if (videoRef.current) {
+              videoRef.current.srcObject = stream;
+              videoRef.current.play().catch(() => {});
+            }
+            setWebrtcStatus('connected');
+            onLoad?.();
+            setTimeout(() => {
+              if (isMounted) setHasFrame(true);
+            }, 500);
+          };
+
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+
+          // Tunggu ICE gathering selesai atau batas waktu 600ms
+          await new Promise((resolve) => {
+            if (pc.iceGatheringState === 'complete') resolve();
+            else {
+              const check = () => {
+                if (pc.iceGatheringState === 'complete') {
+                  pc.removeEventListener('icegatheringstatechange', check);
+                  resolve();
+                }
+              };
+              pc.addEventListener('icegatheringstatechange', check);
+              setTimeout(resolve, 600);
+            }
+          });
+
+          if (!isMounted) return;
+
+          const res = await fetch(`${serverUrl}/webrtc/subscribe`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              subscriberId: `client-${Date.now()}`,
+              sdp: pc.localDescription.sdp
+            })
+          });
+
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+          const data = await res.json();
+          if (!isMounted) return;
+
+          await pc.setRemoteDescription(new RTCSessionDescription({
+            type: 'answer',
+            sdp: data.sdp
+          }));
+        } catch (err) {
+          console.warn('[WebRTC Client] Gagal terhubung:', err);
+          if (isMounted) setWebrtcStatus('error');
+        }
+      }
+
+      connectWebRtc();
+
+      return () => {
+        isMounted = false;
+        if (pc) {
+          try { pc.close(); } catch {}
+        }
+      };
+    } else {
+      // Jalur fallback: Legacy MJPEG
+      const img = imgRef.current;
+      if (!img || !targetUrl) return undefined;
+
+      let timer = 0;
+      const next = () => {
+        if (!alive.current) return;
+        timer = setTimeout(() => {
+          if (alive.current && imgRef.current) imgRef.current.src = `${targetUrl}?t=${Date.now()}`;
+        }, 66);
+      };
+
+      const handleLoad = () => {
+        if (!hasFrame) setHasFrame(true);
+        onLoad?.();
+        next();
+      };
+
+      img.addEventListener('load', handleLoad);
+      img.addEventListener('error', next);
+      img.src = `${targetUrl}?t=${Date.now()}`;
+
+      return () => {
+        alive.current = false;
+        clearTimeout(timer);
+        img.removeEventListener('load', handleLoad);
+        img.removeEventListener('error', next);
+      };
+    }
+  }, [useWebRtc, serverUrl, targetUrl]);
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -201,24 +298,58 @@ function LiveFrame({ url, onLoad }) {
         }}>
           <div style={{
             width: 28, height: 28, border: '3px solid rgba(255,255,255,0.15)',
-            borderTopColor: '#e53935', borderRadius: '50%',
+            borderTopColor: useWebRtc ? '#0ea5e9' : '#e53935', borderRadius: '50%',
             animation: 'cl-spin 1s linear infinite'
           }} />
-          <span style={{ fontSize: 13, fontWeight: 500 }}>Menghubungkan ke siaran layar...</span>
-          <span style={{ fontSize: 11, opacity: 0.6 }}>Menunggu paket data dari pemancar (UDP Multicast)</span>
+          <span style={{ fontSize: 13, fontWeight: 500 }}>
+            {useWebRtc ? 'Menghubungkan ke WebRTC Local SFU...' : 'Menghubungkan ke siaran layar...'}
+          </span>
+          <span style={{ fontSize: 11, opacity: 0.6 }}>
+            {useWebRtc ? 'Menerima aliran H.264 real-time (Latency rendah & hemat bandwidth)' : 'Menunggu paket data pemancar'}
+          </span>
+          {webrtcStatus === 'error' && (
+            <span style={{ fontSize: 11, color: '#f87171' }}>Menghubungi ulang server SFU...</span>
+          )}
         </div>
       )}
-      <img
-        ref={ref}
-        className="cl-live-img"
-        alt="Siaran layar dosen"
-        draggable={false}
-        style={{
-          visibility: hasFrame ? 'visible' : 'hidden',
-          transition: 'opacity 0.2s ease',
-          opacity: hasFrame ? 1 : 0
-        }}
-      />
+
+      {useWebRtc ? (
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          onLoadedData={() => {
+            if (videoRef.current) videoRef.current.play().catch(() => {});
+            setHasFrame(true);
+          }}
+          onCanPlay={() => {
+            if (videoRef.current) videoRef.current.play().catch(() => {});
+            setHasFrame(true);
+          }}
+          onPlaying={() => setHasFrame(true)}
+          className="cl-live-img"
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'contain',
+            visibility: hasFrame ? 'visible' : 'hidden',
+            backgroundColor: '#0a0a0c'
+          }}
+        />
+      ) : (
+        <img
+          ref={imgRef}
+          className="cl-live-img"
+          alt="Siaran layar dosen"
+          draggable={false}
+          style={{
+            visibility: hasFrame ? 'visible' : 'hidden',
+            transition: 'opacity 0.2s ease',
+            opacity: hasFrame ? 1 : 0
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -441,7 +572,15 @@ export default function ClientApp() {
     */
     const offLive = on('broadcast', (m) => {
       setLive(m.active
-        ? { source: m.source, url: m.url, width: 16, height: 9, fullscreen: m.fullscreen }
+        ? {
+            source: m.source,
+            url: m.url,
+            width: 16,
+            height: 9,
+            fullscreen: m.fullscreen,
+            useWebRtc: m.useWebRtc ?? false,
+            serverUrl: m.serverUrl
+          }
         : null);
 
       /*
@@ -757,7 +896,7 @@ export default function ClientApp() {
           </button>
         </div>
         <div className="cl-full-stage">
-          <LiveFrame url={live.url} />
+          <LiveFrame live={live} url={live.url} />
         </div>
       </div>
     );
@@ -1043,7 +1182,7 @@ export default function ClientApp() {
                   <div className="cl-live-stage"
                     style={{ aspectRatio: `${live.width}/${live.height}` }}
                     onDoubleClick={() => openLive()}>
-                    <LiveFrame url={live.url} />
+                    <LiveFrame live={live} url={live.url} />
                   </div>
                 </div>
               ) : (

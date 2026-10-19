@@ -259,6 +259,9 @@ public sealed record ShowBroadcast : SessionMessage
     public required int Port { get; init; }
     public string SourceLabel { get; init; } = "Admin";
     public bool Fullscreen { get; init; }
+    public bool UseWebRtc { get; init; } = true;
+    public string? ServerHost { get; init; }
+    public int? ServerPort { get; init; }
 }
 
 public sealed record HideBroadcast : SessionMessage;

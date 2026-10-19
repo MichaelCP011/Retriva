@@ -195,7 +195,9 @@ public static class Program
         {
             try
             {
-                shell.ShowBroadcast(show.MulticastGroup, show.Port, show.SourceLabel, show.Fullscreen);
+                shell.ShowBroadcast(
+                    show.MulticastGroup, show.Port, show.SourceLabel, show.Fullscreen,
+                    show.UseWebRtc, show.ServerHost, show.ServerPort);
                 return true;
             }
             catch (Exception ex)

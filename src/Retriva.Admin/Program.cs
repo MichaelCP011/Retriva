@@ -299,6 +299,7 @@ public static class Program
         builder.Services.AddSingleton<LabNetwork>();
         builder.Services.AddSingleton<BroadcastRelay>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<BroadcastRelay>());
+        builder.Services.AddSingleton<WebRtcSfu>();
         builder.Services.AddSingleton(new CoordinatorIdentity(CertificatePin.Thumbprint(certificate)));
         builder.Services.AddSingleton(config);
         builder.Services.AddHostedService<UnitWatchdog>();
@@ -315,18 +316,13 @@ public static class Program
         web.MapHub<AgentHub>(RetrivaProtocol.HubPath);
 
         // Panel admin memakai hub-nya sendiri, di port dan sertifikat yang sama.
-        //
-        // Terpisah dari AgentHub karena arah kuasanya berlawanan: agent adalah
-        // mesin yang dikendalikan, panel adalah orang yang mengendalikan. Satu
-        // hub untuk keduanya berarti setiap metode harus memeriksa lebih dulu
-        // siapa yang memanggil, dan satu pemeriksaan yang terlewat membuka
-        // seluruh lab kepada siapa pun yang bisa menyamar sebagai agent.
         web.MapHub<PanelHub>(PanelProtocol.HubPath);
 
-        // Titik unduh berkas berbagi Kestrel dan sertifikat yang sama dengan
-        // hub, jadi tidak ada port baru maupun kepercayaan baru yang perlu
-        // dibangun di sisi agent.
+        // Titik unduh berkas berbagi Kestrel dan sertifikat yang sama dengan hub
         web.MapRetrivaFiles();
+
+        // Titik temu WebRTC Local SFU (Publish & Subscribe)
+        web.MapWebRtcEndpoints();
         _ = web.RunAsync();
 
         var log = web.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Retriva.Admin");

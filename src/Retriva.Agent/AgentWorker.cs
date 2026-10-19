@@ -764,23 +764,23 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
 
             case StartBroadcastCommand c:
             {
-                // Agent hanya meneruskan perintahnya. Byte video mengalir
-                // langsung dari PC admin ke klien lewat multicast, tidak pernah
-                // melewati agent — merelaynya akan menggandakan beban tanpa guna.
+                var host = c.ServerHost ?? _config.ConsoleEndpoints.FirstOrDefault() ?? "127.0.0.1";
+                var port = c.ServerPort ?? 8443;
+
                 var sent = await _session.SendAsync(new ShowBroadcast
                 {
                     CommandId = command.CommandId,
                     MulticastGroup = c.MulticastGroup,
                     Port = c.Port,
                     SourceLabel = c.SourceLabel,
-                    // Agent memeriksa namanya sendiri di daftar. Koordinator
-                    // tidak dapat mengirim perintah berbeda ke tiap unit tanpa
-                    // memecah satu siaran menjadi empat puluh pengiriman.
                     Fullscreen = c.FullscreenUnits.Contains(_unitId, StringComparer.OrdinalIgnoreCase),
+                    UseWebRtc = c.UseWebRtc,
+                    ServerHost = host,
+                    ServerPort = port,
                 });
                 outcome = sent ? CommandOutcome.Success : CommandOutcome.Failed;
                 detail = sent
-                    ? $"penonton dibuka pada {c.MulticastGroup}:{c.Port}"
+                    ? (c.UseWebRtc ? $"penonton WebRTC dibuka ke {host}:{port}" : $"penonton dibuka pada {c.MulticastGroup}:{c.Port}")
                     : "RetrivaClient tidak berjalan di sesi pengguna";
                 break;
             }
