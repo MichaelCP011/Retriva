@@ -93,6 +93,7 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
     /// </summary>
     public string FileInbox { get; set; } = "";
     public string? LabName { get; set; }
+    public string UnitId { get; set; } = "";
 
     /// <summary>Memperbarui aturan dan meneruskannya bila klien sedang tersambung.</summary>
     public async Task SetPolicyAsync(AccessPolicy policy)
@@ -101,17 +102,32 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
         await SendAsync(new ApplyAccessPolicy { Policy = policy });
     }
 
+    /// <summary>Memperbarui identitas unit dan mengumumkannya ke klien bila sedang tersambung.</summary>
+    public async Task UpdateUnitIdAsync(string unitId, bool consoleConnected)
+    {
+        UnitId = unitId;
+        await SendAsync(new AgentWelcome
+        {
+            UnitId = unitId,
+            ConsoleConnected = consoleConnected,
+            Policy = Policy,
+            FileInbox = FileInbox,
+            LabName = LabName,
+        });
+    }
+
     public void Start(string unitId, Func<bool> consoleConnected)
     {
+        UnitId = unitId;
         _cts = new CancellationTokenSource();
-        _loop = Task.Run(() => AcceptLoopAsync(unitId, consoleConnected, _cts.Token));
+        _loop = Task.Run(() => AcceptLoopAsync(consoleConnected, _cts.Token));
     }
 
     /// <summary>
     /// Menerima satu klien pada satu waktu. Lab hanya punya satu sesi
     /// interaktif per PC, jadi klien kedua berarti yang lama sudah mati.
     /// </summary>
-    private async Task AcceptLoopAsync(string unitId, Func<bool> consoleConnected, CancellationToken ct)
+    private async Task AcceptLoopAsync(Func<bool> consoleConnected, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -136,7 +152,7 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
 
                 await SendAsync(new AgentWelcome
                 {
-                    UnitId = unitId,
+                    UnitId = UnitId,
                     ConsoleConnected = consoleConnected(),
                     Policy = Policy,
                     FileInbox = FileInbox,

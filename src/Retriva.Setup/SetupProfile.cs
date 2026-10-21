@@ -72,6 +72,31 @@ public sealed class SetupProfile
 
     public string DisplayName { get; set; } = Environment.MachineName;
 
+    public SetupProfile()
+    {
+        try
+        {
+            var agentFile = Path.Combine(DataDir, "agent.json");
+            if (File.Exists(agentFile))
+            {
+                using var doc = JsonDocument.Parse(File.ReadAllText(agentFile));
+                if (doc.RootElement.TryGetProperty("unitIdOverride", out var uid) &&
+                    uid.ValueKind == JsonValueKind.String)
+                {
+                    var val = uid.GetString();
+                    if (!string.IsNullOrWhiteSpace(val))
+                    {
+                        DisplayName = val.Trim();
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Abaikan jika berkas belum ada atau tidak dapat dibaca
+        }
+    }
+
     /// <summary>
     /// Folder program. Kosong berarti pakai bawaan di Program Files.
     ///
@@ -136,6 +161,7 @@ public sealed class SetupProfile
         var file = Path.Combine(DataDir, "agent.json");
 
         string? token = null;
+        string? existingUnitId = null;
         if (File.Exists(file))
         {
             try
@@ -146,15 +172,39 @@ public sealed class SetupProfile
                 {
                     token = value.GetString();
                 }
+                if (existing.RootElement.TryGetProperty("unitIdOverride", out var uid)
+                    && uid.ValueKind == JsonValueKind.String)
+                {
+                    var s = uid.GetString();
+                    if (!string.IsNullOrWhiteSpace(s))
+                    {
+                        existingUnitId = s.Trim();
+                    }
+                }
             }
             catch (JsonException ex)
             {
-                log?.Invoke($"agent.json lama tidak terbaca ({ex.Message}) — token tidak dipertahankan");
+                log?.Invoke($"agent.json lama tidak terbaca ({ex.Message}) — token/unitId tidak dipertahankan");
             }
 
             log?.Invoke(string.IsNullOrEmpty(token)
                 ? "Tanpa token — unit akan mendaftar sebagai unit baru."
                 : "Token perangkat ditemukan dan dipertahankan.");
+        }
+
+        // Tentukan unitIdOverride: pertahankan nama lama jika DisplayName kosong atau default hostname
+        string finalUnitId;
+        if (!string.IsNullOrWhiteSpace(DisplayName) && !string.Equals(DisplayName.Trim(), Environment.MachineName, StringComparison.OrdinalIgnoreCase))
+        {
+            finalUnitId = DisplayName.Trim();
+        }
+        else if (!string.IsNullOrWhiteSpace(existingUnitId))
+        {
+            finalUnitId = existingUnitId;
+        }
+        else
+        {
+            finalUnitId = string.IsNullOrWhiteSpace(DisplayName) ? Environment.MachineName : DisplayName.Trim();
         }
 
         // Jika Host loopback atau kosong, kosongkan consoleEndpoints agar agent memakai penemuan dinamis beacon
@@ -169,7 +219,7 @@ public sealed class SetupProfile
             ["enrollmentSecret"] = EnrollmentSecret,
             ["consoleCertificateThumbprint"] = Thumbprint,
             ["powerControlMode"] = "real",
-            ["unitIdOverride"] = string.IsNullOrWhiteSpace(DisplayName) ? Environment.MachineName : DisplayName.Trim(),
+            ["unitIdOverride"] = finalUnitId,
         };
 
         if (!string.IsNullOrWhiteSpace(FileInboxDir))

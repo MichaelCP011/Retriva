@@ -183,6 +183,16 @@ public static class Program
                 {
                     profile.Thumbprint = thumb.GetString() ?? "";
                 }
+                if (string.IsNullOrWhiteSpace(Value(args, "--name")) &&
+                    root.TryGetProperty("unitIdOverride", out var uid) &&
+                    uid.ValueKind == JsonValueKind.String)
+                {
+                    var savedName = uid.GetString();
+                    if (!string.IsNullOrWhiteSpace(savedName))
+                    {
+                        profile.DisplayName = savedName.Trim();
+                    }
+                }
                 if (root.TryGetProperty("consoleEndpoints", out var eps) && eps.ValueKind == JsonValueKind.Array && eps.GetArrayLength() > 0)
                 {
                     profile.Host = eps[0].GetString() ?? profile.Host;

@@ -127,9 +127,18 @@ body{background:var(--canvas);color:var(--ink);font-family:var(--font);font-size
   overflow:hidden;-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font-family:inherit;color:inherit}
 button{cursor:pointer;border:none;background:none}
-::-webkit-scrollbar{width:10px;height:10px}
-::-webkit-scrollbar-thumb{background:var(--scroll);border-radius:5px;border:2px solid var(--canvas)}
-::-webkit-scrollbar-track{background:transparent}
+/* Sembunyikan bilah gulir (scrollbar) agar tampilan bersih, tetap bisa digulir */
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
 code{font-family:var(--mono);font-size:.92em}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
 

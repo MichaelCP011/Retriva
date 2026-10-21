@@ -242,13 +242,11 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
             {
                 if (_lockActive)
                 {
-                    log.LogWarning("Klien menghilang saat layar terkunci — kemungkinan ditutup paksa. Memanggil watchdog untuk meluncurkan ulang.");
+                    log.LogWarning("Klien menghilang saat layar terkunci — meluncurkan ulang agar layar tetap terkunci.");
                     ReportToConsole(CommandOutcome.Failed,
-                        "klien ditutup saat layar terkunci — memicu peluncuran ulang (watchdog)");
+                        "klien ditutup saat layar terkunci — memicu peluncuran ulang");
+                    _ = Task.Run(() => ClientLauncher.EnsureRunning(log, force: true));
                 }
-
-                // Otomatis luncurkan ulang jika klien mati/di-kill
-                _ = Task.Run(() => ClientLauncher.EnsureRunning(log));
             }
             else
             {
@@ -268,7 +266,6 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
             }
         };
         _session.Start(_unitId, () => _connection?.State == HubConnectionState.Connected);
-        _ = Task.Run(() => ClientLauncher.EnsureRunning(log));
         _ = Task.Run(() => PeriodicUpdateCheckerAsync(stoppingToken), stoppingToken);
 
         var attempt = 0;
@@ -494,11 +491,6 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
         {
             if (_connection.State == HubConnectionState.Connected)
             {
-                if (!_session.ClientConnected)
-                {
-                    ClientLauncher.EnsureRunning(log);
-                }
-
                 try
                 {
                     await _connection.SendAsync("Heartbeat", new HeartbeatReport
@@ -636,33 +628,28 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
             }
         }
 
-        _unitId = response.ConfirmedUnitId ?? _unitId;
-        _thumbnailSeconds = Math.Max(1, response.ThumbnailSeconds);
-
-        // Ukuran pratinjau ditentukan konsol, bukan dipatok agent. Kebutuhan
-        // pengawasan saat ujian berbeda dari kebutuhan sehari-hari, dan yang
-        // tahu bedanya adalah orang di depan panel.
-        /*
-            Nama dari koordinator DIPAKAI, tidak diabaikan.
-
-            ConfirmedUnitId sudah ada di protokol sejak lama beserta komentar
-            "nomor unit yang diakui konsol; bisa berbeda bila deteksi agent
-            salah" — dan tidak ada satu pun baris yang membacanya. Jadi ketika
-            deteksi agent memang salah, koordinator memperbaikinya dan agent
-            tetap memakai nama kelirunya, termasuk di seluruh log dan pesan
-            berikutnya.
-
-            Penimpaan lewat --unit tetap menang: itu alat pengembangan, dan alat
-            pengembangan yang dapat dibatalkan diam-diam oleh server tidak
-            berguna untuk menguji apa pun.
-        */
-        if (_config.UnitIdOverride is null
-            && response.ConfirmedUnitId is { Length: > 0 } confirmed
-            && confirmed != _unitId)
+        if (response.ConfirmedUnitId is { Length: > 0 } confirmed && confirmed != _unitId)
         {
             log.LogInformation("Nama unit diperbarui koordinator: {Lama} -> {Baru}", _unitId, confirmed);
             _unitId = confirmed;
+            _config.UnitIdOverride = confirmed;
+            try
+            {
+                ConfigStore.Save(RetrivaPaths.AgentConfigFile, _config);
+                log.LogInformation("Nama unit tersimpan ke agent.json: {Unit}", confirmed);
+            }
+            catch (Exception ex)
+            {
+                log.LogWarning("Gagal menyimpan nama unit ke agent.json: {Message}", ex.Message);
+            }
         }
+        else if (response.ConfirmedUnitId is { Length: > 0 } exactConfirmed)
+        {
+            _unitId = exactConfirmed;
+        }
+
+        await _session.UpdateUnitIdAsync(_unitId, true);
+        _thumbnailSeconds = Math.Max(1, response.ThumbnailSeconds);
 
         // Aturan akses disimpan sebelum klien pertama menyambung. Klien yang
         // menyambung lebih dulu akan menerimanya lewat AgentWelcome; yang sudah
