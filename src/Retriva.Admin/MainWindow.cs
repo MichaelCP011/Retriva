@@ -127,6 +127,7 @@ public sealed class MainWindow : ChromeWindow
         Height = 760;
         MinWidth = 900;
         MinHeight = 600;
+        _web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 15, 19, 25);
         SetBody(_web);
         AssetDiagnostic += m => _log.LogWarning("{Message}", m);
 
@@ -304,6 +305,10 @@ public sealed class MainWindow : ChromeWindow
                 {
                     PushToast("Pembaruan sedang diunduh di latar belakang. Silakan tunggu beberapa saat.", false);
                 }
+                break;
+
+            case "openLink":
+                OpenLink(msg.Url);
                 break;
 
             case "refreshActivity":
@@ -2966,9 +2971,29 @@ public sealed class MainWindow : ChromeWindow
         _web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload, JsonOpts));
     }
 
+    private void OpenLink(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return;
+        if (!Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var uri)) return;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = uri.AbsoluteUri,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Gagal membuka tautan {Uri}", raw);
+        }
+    }
+
     private sealed record UiMessage
     {
         public string Type { get; init; } = string.Empty;
+        public string? Url { get; init; }
     }
 
     private sealed record UnitTarget

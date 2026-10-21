@@ -1224,3 +1224,350 @@
 .cl-exam svg { flex: none; }
 .cl-exam b { font-size: 12.5px; white-space: nowrap; }
 .cl-exam span { color: var(--ink-muted); line-height: 1.5; }
+
+/* ---------------- versi aplikasi & pembaruan ---------------- */
+.cw-foot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+.cw-foot-conn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cw-ver-btn {
+  background: none;
+  border: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-dim);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s ease;
+}
+.cw-ver-btn:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.cl-version-chip {
+  cursor: pointer;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-1);
+  transition: all 0.15s ease;
+}
+.cl-version-chip:hover {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--ink);
+}
+.cl-version-chip.has-update {
+  border-color: var(--accent-fill);
+  color: var(--accent-fill);
+}
+
+.cl-update-badge {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+  box-shadow: 0 0 6px var(--accent-fill);
+  animation: rv-pulse 1.8s infinite;
+}
+
+@keyframes rv-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(1.3); }
+}
+
+/* ---------------- modal dialog tentang & pembaruan ---------------- */
+.cl-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--canvas) 75%, transparent);
+  backdrop-filter: blur(4px);
+  animation: rv-in 160ms var(--ease);
+}
+.cl-modal-box {
+  width: min(440px, calc(100vw - 40px));
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  animation: rv-in 200ms var(--ease);
+}
+.cl-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.cl-modal-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.cl-modal-close {
+  background: none;
+  border: none;
+  color: var(--ink-dim);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cl-modal-close:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.cl-modal-body {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cl-info-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cl-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.cl-info-lbl {
+  color: var(--ink-muted);
+}
+.cl-ver-tag {
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: 11.5px;
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+  color: var(--ink);
+}
+.cl-mono-txt {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink);
+}
+.cl-status-ok {
+  font-size: 11.5px;
+  color: #10b981;
+  font-weight: 500;
+}
+.cl-status-bad {
+  font-size: 11.5px;
+  color: var(--warn);
+  font-weight: 500;
+}
+
+.cl-update-area {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cl-update-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.cl-update-checking {
+  background: var(--surface-2);
+  color: var(--ink-muted);
+  border: 1px solid var(--border-soft);
+}
+.cl-update-latest {
+  background: color-mix(in srgb, #10b981 12%, transparent);
+  color: #10b981;
+  border: 1px solid color-mix(in srgb, #10b981 25%, transparent);
+}
+.cl-update-error {
+  background: var(--warn-wash);
+  color: var(--warn);
+  border: 1px solid var(--warn-line);
+}
+
+.cl-update-ready-card {
+  background: color-mix(in srgb, var(--accent-fill) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-fill) 30%, transparent);
+  border-radius: var(--r);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cl-ready-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent-fill);
+  font-size: 13.5px;
+}
+.cl-ready-desc {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-muted);
+  margin: 0;
+}
+.cl-ready-notes {
+  background: var(--surface-1);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r-sm);
+  padding: 8px 10px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+.cl-notes-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+}
+.cl-ready-notes pre {
+  margin: 0;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+
+.btn-block {
+  width: 100%;
+  justify-content: center;
+}
+.cl-btn-check-update {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+.cl-btn-check-update:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+/* ---------------- lab attribution & developer card ---------------- */
+.cl-about-modal {
+  width: min(480px, calc(100vw - 36px));
+  max-height: calc(100vh - 60px);
+}
+.cl-about-modal .cl-modal-body {
+  overflow-y: auto;
+  max-height: calc(100vh - 130px);
+}
+
+.cl-lab-hero {
+  text-align: center;
+  padding: 4px 12px 14px;
+  border-bottom: 1px solid var(--border-soft);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.cl-lab-logo {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 10px;
+}
+.cl-lab-badge {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  color: var(--accent-fill);
+  margin-bottom: 4px;
+}
+.cl-lab-name {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  color: var(--ink);
+  margin: 0 0 6px;
+}
+.cl-lab-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+  margin: 0;
+  max-width: 360px;
+}
+
+.cl-dev-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--r);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cl-dev-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cl-dev-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-dim);
+  letter-spacing: 0.5px;
+}
+.cl-dev-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cl-dev-links {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cl-dev-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  border: 1px solid var(--border-soft);
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.cl-dev-btn:hover {
+  background: var(--surface-3);
+  color: var(--ink);
+  border-color: var(--border);
+}

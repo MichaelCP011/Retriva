@@ -84,11 +84,7 @@ public sealed class AgentLink : IAsyncDisposable
     /// </summary>
     public Action<string>? ExamWatchChanged;
 
-    /// <summary>
-    /// Nama unit yang tersimpan di mesin ini, dibaca ulang tiap kali menyambung.
-    /// Null atau kosong berarti belum pernah diisi dan tidak ada yang dikirim.
-    /// </summary>
-    public Func<string?>? SelfName;
+    public string? LabName { get; private set; }
 
     /// <summary>Folder tujuan berkas menurut agent, dikabarkan di pesan sambutan.</summary>
     public Action<string>? FileInboxChanged;
@@ -141,26 +137,6 @@ public sealed class AgentLink : IAsyncDisposable
                     DocumentsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                 });
 
-                /*
-                    Nama unit DIKIRIM ULANG pada tiap sambungan, bukan sekali
-                    saat diketik.
-
-                    Mahasiswa mengetiknya sekali dan tidak akan mengetiknya lagi.
-                    Bila hanya dikirim saat itu, nama tersebut hilang pada setiap
-                    keadaan yang wajar terjadi: agent belum berjalan saat klien
-                    dibuka, koordinator sedang mati, basis data lab diganti, atau
-                    unitnya mendaftar ulang sebagai unit baru.
-
-                    Yang terlihat di panel adalah nama yang muncul sekali lalu
-                    tidak pernah kembali — dan tidak ada seorang pun yang akan
-                    menghubungkannya dengan sambungan yang sempat terputus.
-
-                    Mengirimnya ulang tiap sambungan membuatnya menjadi keadaan
-                    yang diselaraskan, bukan peristiwa yang bisa terlewat.
-                */
-                if (SelfName?.Invoke() is { Length: > 0 } saved)
-                    await SendAsync(new UnitSelfName { Name = saved });
-
                 await readTask;
             }
             catch (OperationCanceledException) { return; }
@@ -208,9 +184,11 @@ public sealed class AgentLink : IAsyncDisposable
             {
                 case AgentWelcome welcome:
                     UnitId = welcome.UnitId;
+                    LabName = welcome.LabName;
                     Policy = welcome.Policy;
                     Log?.Invoke($"Terdaftar sebagai {welcome.UnitId} · konsol "
                               + (welcome.ConsoleConnected ? "tersambung" : "terputus")
+                              + (!string.IsNullOrWhiteSpace(welcome.LabName) ? $" · lab {welcome.LabName}" : "")
                               + $" · login {(Policy.RequireStudentLogin ? "wajib" : "tidak wajib")}"
                               + $" · tamu {(Policy.AllowGuestAccess ? "boleh" : "tidak")}");
                     PolicyChanged?.Invoke(Policy);

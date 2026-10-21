@@ -88,6 +88,7 @@ public sealed record RegisterResponse
     /// dinyalakan ulang.
     /// </summary>
     public AccessPolicy Policy { get; init; } = new();
+    public string? LabName { get; init; }
 }
 
 /// <summary>Denyut berkala dari agent — dasar penentuan status online/offline.</summary>

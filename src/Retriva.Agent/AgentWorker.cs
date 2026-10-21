@@ -667,6 +667,7 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
         // Aturan akses disimpan sebelum klien pertama menyambung. Klien yang
         // menyambung lebih dulu akan menerimanya lewat AgentWelcome; yang sudah
         // tersambung menerimanya sebagai pembaruan.
+        _session.LabName = response.LabName;
         await _session.SetPolicyAsync(response.Policy);
 
         ScreenThumbnail.Resize(response.ThumbnailWidth);

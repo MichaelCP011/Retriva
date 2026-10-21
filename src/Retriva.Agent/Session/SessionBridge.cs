@@ -92,6 +92,7 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
     /// Diteruskan ke klien di pesan sambutan.
     /// </summary>
     public string FileInbox { get; set; } = "";
+    public string? LabName { get; set; }
 
     /// <summary>Memperbarui aturan dan meneruskannya bila klien sedang tersambung.</summary>
     public async Task SetPolicyAsync(AccessPolicy policy)
@@ -139,6 +140,7 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
                     ConsoleConnected = consoleConnected(),
                     Policy = Policy,
                     FileInbox = FileInbox,
+                    LabName = LabName,
                 });
 
                 await readTask;

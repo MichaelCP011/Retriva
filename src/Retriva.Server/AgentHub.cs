@@ -166,6 +166,7 @@ public sealed class AgentHub(
             ThumbnailSeconds = 2,
             ThumbnailWidth = 480,
             Policy = CurrentPolicy(config),
+            LabName = config.LabName,
         });
     }
 

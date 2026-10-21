@@ -4,6 +4,7 @@ using System.Windows;
 using Retriva.Media;
 using Retriva.Shared;
 using Retriva.Shared.Local;
+using Retriva.Ui;
 
 namespace Retriva.Client;
 
@@ -42,6 +43,12 @@ public static class Program
         // dibuat sebelum Application ada tidak terdaftar di Application.Windows
         // dan berperilaku tidak menentu.
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+        ClientShell.CleanLegacyUnitName();
+        var splash = SplashWindow.ShowSplash(
+            "Klien Praktikum · Mahasiswa",
+            "Laboratorium Information Retrieval",
+            "client",
+            "Memulai antarmuka klien praktikum...");
 
         var link = new AgentLink();
         var overlay = new LockOverlay();
@@ -110,7 +117,8 @@ public static class Program
             // Dipakai sebagai nama saat login tidak diwajibkan. Mahasiswa tidak
             // dimintai apa pun, tetapi panel tetap perlu menyebut seseorang —
             // "PC-07" saja tidak membantu asisten yang mencari orangnya.
-            windowsUser: Environment.UserName);
+            windowsUser: Environment.UserName,
+            labName: link.LabName);
 
         link.PolicyChanged += _ => PushState();
 
@@ -388,49 +396,7 @@ public static class Program
             _ = link.SendAsync(new StudentHelp { Raised = raised });
         };
 
-        link.SelfName = ClientShell.ReadSelfName;
         link.FileInboxChanged = shell.SetFileInbox;
-
-        shell.UnitNameRequested = name =>
-        {
-            /*
-                Disimpan JUGA di sisi klien, bukan hanya dikirim.
-
-                Nama ini diketik sekali dan diharapkan bertahan. Kalau ia hanya
-                dikirim, mahasiswa yang mengetiknya saat agent sedang terputus —
-                keadaan yang justru paling mungkin di lab baru — akan melihatnya
-                tersimpan lalu hilang begitu aplikasinya dibuka lagi, tanpa
-                penjelasan apa pun.
-
-                Berkasnya juga yang membuat agent dapat mengirim ulang nama itu
-                setiap kali ia berhasil menyambung, sehingga koordinator yang
-                basis datanya diganti tetap mendapatkannya kembali.
-            */
-            try
-            {
-                var file = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "Retriva", "unit-name.txt");
-
-                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-
-                if (string.IsNullOrWhiteSpace(name)) File.Delete(file);
-                else File.WriteAllText(file, name.Trim());
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Tidak fatal: namanya tetap dikirim, hanya tidak diingat
-                // setelah aplikasi ditutup. Kegagalannya dicatat supaya
-                // "namanya hilang lagi" punya jejak yang bisa dibaca.
-                Append($"[unit] nama tidak dapat disimpan: {ex.Message}");
-            }
-
-            Append(string.IsNullOrWhiteSpace(name)
-                ? "[unit] nama dihapus"
-                : $"[unit] dinamai \"{name.Trim()}\"");
-
-            _ = link.SendAsync(new UnitSelfName { Name = name.Trim() });
-        };
 
         overlay.RescueRequested += () =>
         {
@@ -439,7 +405,11 @@ public static class Program
             overlay.HideLocked();
         };
 
-        shell.Loaded += (_, _) => link.Start();
+        shell.Loaded += (_, _) =>
+        {
+            splash.CloseSplash();
+            link.Start();
+        };
 
         /*
             Pengiriman pratinjau layar (Thumbnail) berkala ke agent setiap 2 detik.

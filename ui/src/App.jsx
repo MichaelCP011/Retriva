@@ -15,9 +15,11 @@ import NetworkMap from './views/NetworkMap';
 import ExamMode from './views/ExamMode';
 import Panels from './views/Panels';
 import Settings from './views/Settings';
+import AboutModal from './components/AboutModal';
 
 export default function App() {
   const [view, setView] = useState('dashboard');
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [units, setUnits] = useState(() => (isHosted ? [] : mockUnits()));
   const [thumbs, setThumbs] = useState({});
   const [activity, setActivity] = useState([]);
@@ -302,10 +304,11 @@ export default function App() {
 
   return (
     <div className="app">
-      <IconRail view={view} onNavigate={setView} />
+      <IconRail view={view} onNavigate={setView} onOpenAbout={() => setAboutOpen(true)} />
       <NavPanel badges={{ chat: pendingChat, panels: pendingPanels }} view={view} onNavigate={setView}
-        unitCount={units.length} online={online} labName={link?.labName} can={can}
-        panelRole={link?.ready ? link.role : null} appVersion={settings?.appVersion} />
+        onOpenAbout={() => setAboutOpen(true)}
+        unitCount={units.length} online={online} labName={link?.labName ?? settings?.labName} can={can}
+        panelRole={link?.ready ? link.role : (link?.hostsLab ? 'Superadmin' : 'Admin')} appVersion={settings?.appVersion} />
 
       <div className="main">
         <div className="bar">
@@ -373,6 +376,17 @@ export default function App() {
           ))}
         </div>
       )}
+
+      <AboutModal
+        open={aboutOpen}
+        onClose={() => setAboutOpen(false)}
+        appVersion={settings?.appVersion ?? '1.0.3'}
+        role={link?.ready ? link.role : (link?.hostsLab ? 'Superadmin' : 'Admin')}
+        labName={link?.labName ?? settings?.labName ?? 'Laboratorium Information Retrieval'}
+        updateInfo={updateInfo}
+        onCheckUpdates={() => send('checkUpdates')}
+        onInstallUpdate={() => send('installUpdateNow')}
+      />
     </div>
   );
 }

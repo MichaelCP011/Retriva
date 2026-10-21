@@ -1,9 +1,10 @@
+import { Info } from '@phosphor-icons/react';
 import logo from '../assets/logo-admin.svg';
 import { NAV, RAIL, RAIL_BOTTOM } from '../nav';
 import { VIEW_RIGHTS } from '../rights';
 
 /** Rail ikon global — pindah cepat antar fungsi besar. */
-export function IconRail({ view, onNavigate }) {
+export function IconRail({ view, onNavigate, onOpenAbout }) {
   return (
     <div className="rail">
       <img className="rail-logo" src={logo} alt="Retriva" />
@@ -15,6 +16,11 @@ export function IconRail({ view, onNavigate }) {
         </button>
       ))}
       <div className="rail-sp" />
+      <button title="Tentang Retriva & Pembaruan"
+        className="rail-btn"
+        onClick={onOpenAbout}>
+        <Info size={19} />
+      </button>
       {RAIL_BOTTOM.map(({ id, Icon, title }) => (
         <button key={id} title={title}
           className={`rail-btn${view === id ? ' on' : ''}`}
@@ -27,7 +33,7 @@ export function IconRail({ view, onNavigate }) {
 }
 
 /** Panel navigasi rinci. */
-export function NavPanel({ view, onNavigate, unitCount, online, panelRole, badges, labName, can, appVersion }) {
+export function NavPanel({ view, onNavigate, onOpenAbout, unitCount, online, panelRole, badges, labName, can, appVersion }) {
   // Menu yang seluruh isinya akan ditolak tidak ditampilkan. Yang menegakkan
   // tetap Superadmin; ini hanya menghindari pintu yang terkunci tanpa tanda.
   const allow = can ?? (() => true);
@@ -61,9 +67,9 @@ export function NavPanel({ view, onNavigate, unitCount, online, panelRole, badge
         </div>
       ))}
 
-      <div className="nav-foot">
+      <div className="nav-foot" style={{ cursor: 'pointer', transition: 'color 0.15s ease' }} onClick={onOpenAbout} title="Klik untuk info versi & pembaruan">
         <span className={`badge-dot${online ? '' : ' off'}`} />
-        Retriva v{appVersion ?? '1.0.0'} · port 8443
+        Retriva v{appVersion ?? '1.0.3'} · port 8443
       </div>
     </nav>
   );

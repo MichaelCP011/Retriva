@@ -18,6 +18,7 @@ using Retriva.Server.Files;
 using Retriva.Server.Security;
 using Retriva.Server.Data;
 using Retriva.Server;
+using Retriva.Ui;
 
 namespace Retriva.Admin;
 
@@ -192,9 +193,15 @@ public static class Program
             }
         }
 
+        var splash = SplashWindow.ShowSplash(
+            panel.IsSuperadmin ? "Superadmin · Koordinator Lab" : "Panel Admin · Asisten Lab",
+            config.LabName,
+            "admin",
+            panel.IsSuperadmin ? "Menyiapkan layanan koordinator lab..." : "Menghubungkan ke koordinator lab...");
+
         if (!panel.IsSuperadmin)
         {
-            RunPanel(panel, config);
+            RunPanel(panel, config, splash);
             return;
         }
 
@@ -372,7 +379,7 @@ public static class Program
 
         Show(new MainWindow(link, web.Services.GetRequiredService<FileVault>(),
                             config, thumbprint, log),
-             link, log, autoConnect: true);
+             link, log, autoConnect: true, splash);
     }
 
     /// <summary>
@@ -386,7 +393,7 @@ public static class Program
     /// Panel ini tidak menyimpan apa-apa selain identitasnya sendiri. Seluruh
     /// keadaan lab ada di Superadmin, dan itu memang tempatnya.
     /// </summary>
-    private static void RunPanel(PanelConfig panel, ConsoleConfig config)
+    private static void RunPanel(PanelConfig panel, ConsoleConfig config, SplashWindow splash)
     {
         // Panel juga menulis ke berkas, dengan nama berbeda supaya dua panel
         // di satu mesin pengembangan tidak saling menimpa.
@@ -417,10 +424,10 @@ public static class Program
         // Menyambung otomatis hanya bila sudah pernah tertaut. Yang belum akan
         // membuka jendela dalam keadaan "belum tertaut", dan penautannya
         // dilakukan dari layar Panel admin — tempat ia dapat diulang.
-        Show(window, link, log, autoConnect: link.Linked);
+        Show(window, link, log, autoConnect: link.Linked, splash);
     }
 
-    private static void Show(MainWindow window, SuperadminLink link, ILogger log, bool autoConnect)
+    private static void Show(MainWindow window, SuperadminLink link, ILogger log, bool autoConnect, SplashWindow? splash = null)
     {
         // Disambungkan setelah jendela dibuat, bukan sebelumnya.
         //
@@ -431,6 +438,7 @@ public static class Program
         // memperbaikinya sampai keadaan berikutnya kebetulan berubah.
         window.Loaded += async (_, _) =>
         {
+            splash?.CloseSplash();
             if (!autoConnect) return;
 
             try

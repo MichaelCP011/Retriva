@@ -225,6 +225,7 @@ public sealed record AgentWelcome : SessionMessage
     /// kosong yang salah. Tidak ada galat di mana pun.
     /// </summary>
     public string FileInbox { get; init; } = "";
+    public string? LabName { get; init; }
 }
 
 /// <summary>

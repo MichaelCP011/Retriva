@@ -103,10 +103,6 @@ public sealed class ClientShell : ChromeWindow
     public Action<string>? ChatSendRequested;
     public Action<bool>? HelpToggleRequested;
 
-    /// <summary>
-    /// Nama yang diketik mahasiswa untuk unitnya. String kosong berarti dihapus.
-    /// </summary>
-    public Action<string>? UnitNameRequested;
     public Action<string>? Diagnostic;
     public event Action? Ready;
 
@@ -119,6 +115,7 @@ public sealed class ClientShell : ChromeWindow
         MinWidth = 720;
         MinHeight = 520;
 
+        _web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 15, 19, 25);
         SetBody(_web);
         AssetDiagnostic += m => Diagnostic?.Invoke(m);
 
@@ -184,6 +181,7 @@ public sealed class ClientShell : ChromeWindow
 
         await _web.EnsureCoreWebView2Async(environment);
         var core = _web.CoreWebView2;
+        core.Settings.AreDevToolsEnabled = true;
 
         core.ServerCertificateErrorDetected += (_, args) =>
             args.Action = CoreWebView2ServerCertificateErrorAction.AlwaysAllow;
@@ -354,10 +352,6 @@ public sealed class ClientShell : ChromeWindow
                 HelpToggleRequested?.Invoke(msg.Raised ?? false);
                 break;
 
-            case "setUnitName":
-                UnitNameRequested?.Invoke(msg.DisplayName ?? "");
-                break;
-
             case "openFile":
             case "openFolder":
                 OpenInExplorer(msg.Type == "openFolder" ? FileDownloaderInbox : msg.Path);
@@ -393,8 +387,24 @@ public sealed class ClientShell : ChromeWindow
     {
         try
         {
+            Dispatcher.Invoke(() => Push(new
+            {
+                type = "updateStatus",
+                status = "checking",
+                currentVersion = RetrivaVersion.Current,
+            }));
+
             var update = await UpdateService.CheckGitHubReleaseAsync();
-            if (update is null) return;
+            if (update is null)
+            {
+                Dispatcher.Invoke(() => Push(new
+                {
+                    type = "updateStatus",
+                    status = "latest",
+                    currentVersion = RetrivaVersion.Current,
+                }));
+                return;
+            }
 
             Diagnostic?.Invoke($"[update] Rilis Retriva v{update.Version} ditemukan. Mengunduh di latar belakang...");
             _pendingUpdateInstallerPath = await UpdateService.DownloadUpdateInBackgroundAsync(update);
@@ -413,6 +423,13 @@ public sealed class ClientShell : ChromeWindow
         catch (Exception ex)
         {
             Diagnostic?.Invoke($"[update] Pengecekan pembaruan dilewati: {ex.Message}");
+            Dispatcher.Invoke(() => Push(new
+            {
+                type = "updateStatus",
+                status = "error",
+                message = ex.Message,
+                currentVersion = RetrivaVersion.Current,
+            }));
         }
     }
 
@@ -556,38 +573,23 @@ public sealed class ClientShell : ChromeWindow
     }
 
     public void PushState(bool connected, string? unitId, bool requireLogin,
-                          bool allowGuest, string? windowsUser, string? teacher = null) =>
+                          bool allowGuest, string? windowsUser, string? teacher = null, string? labName = null) =>
         Dispatcher.Invoke(() => Push(new
         {
-            type = "state", connected, unitId, requireLogin, allowGuest, windowsUser, teacher,
-            selfName = ReadSelfName(),
+            type = "state", connected, unitId, requireLogin, allowGuest, windowsUser, teacher, labName,
+            version = RetrivaVersion.Current,
         }));
 
-    /// <summary>
-    /// Nama unit yang tersimpan di mesin ini, atau null bila belum pernah diisi.
-    ///
-    /// Dibaca dari berkas, bukan disimpan sebagai medan. Nama ini ditulis oleh
-    /// jalur lain (penangan UnitNameRequested di Program), dan medan yang
-    /// disalin sekali saat start akan menampilkan nama lama pada setiap
-    /// pembaruan keadaan sesudahnya — kotak isian yang berbalik sendiri ke nilai
-    /// sebelumnya beberapa detik setelah diisi.
-    /// </summary>
-    public static string? ReadSelfName()
+    public static void CleanLegacyUnitName()
     {
         try
         {
             var file = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Retriva", "unit-name.txt");
-
-            if (!File.Exists(file)) return null;
-            var value = File.ReadAllText(file).Trim();
-            return value.Length == 0 ? null : value;
+            if (File.Exists(file)) File.Delete(file);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        catch { }
     }
 
     /// <summary>

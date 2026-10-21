@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   House, ChatTeardropText, FolderOpen, WarningDiamond, PaperPlaneRight,
   Sun, Moon, SignOut, ArrowSquareOut, ArrowRight, Clock, Broadcast,
-  CornersOut, CornersIn, X, MagnifyingGlass,
+  CornersOut, CornersIn, X, MagnifyingGlass, ArrowsClockwise, CheckCircle,
+  DownloadSimple, Info, GithubLogo,
 } from '@phosphor-icons/react';
 import { on, send, isHosted } from '../bridge';
 import LabCanvas from './LabCanvas.jsx';
@@ -354,11 +355,155 @@ function LiveFrame({ live, url, onLoad }) {
   );
 }
 
+function AboutUpdateModal({ open, onClose, state, updateInfo, onCheckUpdates, onInstallUpdate }) {
+  if (!open) return null;
+
+  return (
+    <div className="cl-modal-backdrop" onClick={onClose}>
+      <div className="cl-modal-box cl-about-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="cl-modal-head">
+          <div className="cl-modal-title">
+            <Info size={17} weight="bold" />
+            <b>Tentang Retriva & Pembaruan</b>
+          </div>
+          <button type="button" className="cl-modal-close" onClick={onClose} title="Tutup">
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="cl-modal-body">
+          {/* Proudly Presented For Lab IR */}
+          <div className="cl-lab-hero">
+            <img className="cl-lab-logo" src={logo} alt="Retriva / Lab IR" />
+            <div className="cl-lab-badge">PROUDLY PRESENTED FOR</div>
+            <h3 className="cl-lab-name">Laboratorium Information Retrieval</h3>
+            <p className="cl-lab-desc">
+              Sistem manajemen lab terpadu, pemantauan praktikum, siaran layar langsung, dan komunikasi interaktif.
+            </p>
+          </div>
+
+          {/* Developer Attribution */}
+          <div className="cl-dev-card">
+            <div className="cl-dev-header">
+              <span className="cl-dev-label">PENGEMBANG UTAMA</span>
+              <span className="cl-dev-name">Michael Christian Putra</span>
+            </div>
+            <div className="cl-dev-links">
+              <button
+                type="button"
+                className="cl-dev-btn"
+                onClick={() => send('openLink', { url: 'https://github.com/MichaelCP011' })}
+                title="Buka Profil GitHub Pengembang">
+                <GithubLogo size={15} weight="fill" />
+                <span>@MichaelCP011</span>
+                <ArrowSquareOut size={12} />
+              </button>
+              <button
+                type="button"
+                className="cl-dev-btn"
+                onClick={() => send('openLink', { url: 'https://github.com/MichaelCP011/Retriva' })}
+                title="Buka Repositori Proyek Retriva di GitHub">
+                <span>Repositori Retriva</span>
+                <ArrowSquareOut size={12} />
+              </button>
+            </div>
+          </div>
+
+          {/* Version and Unit Info */}
+          <div className="cl-info-card">
+            <div className="cl-info-row">
+              <span className="cl-info-lbl">Versi Aplikasi</span>
+              <span className="cl-ver-tag">v{state?.version || updateInfo?.currentVersion || '1.0.3'}</span>
+            </div>
+            <div className="cl-info-row">
+              <span className="cl-info-lbl">Identitas Unit</span>
+              <span className="cl-mono-txt">{state?.unitId || 'PC Mahasiswa'}</span>
+            </div>
+            <div className="cl-info-row">
+              <span className="cl-info-lbl">Koneksi Jaringan Lab</span>
+              <span className={state?.connected ? 'cl-status-ok' : 'cl-status-bad'}>
+                {state?.connected ? `Terhubung ke ${state?.labName || 'Laboratorium'}` : 'Terputus'}
+              </span>
+            </div>
+          </div>
+
+          <div className="cl-update-area">
+            {updateInfo?.status === 'checking' && (
+              <div className="cl-update-alert cl-update-checking">
+                <span className="spin" />
+                <span>Memeriksa rilis terbaru di GitHub Releases...</span>
+              </div>
+            )}
+
+            {updateInfo?.status === 'latest' && (
+              <div className="cl-update-alert cl-update-latest">
+                <CheckCircle size={17} weight="fill" />
+                <span>Aplikasi sudah versi terbaru (v{state?.version || updateInfo?.currentVersion || '1.0.3'}).</span>
+              </div>
+            )}
+
+            {updateInfo?.status === 'ready' && (
+              <div className="cl-update-ready-card">
+                <div className="cl-ready-head">
+                  <DownloadSimple size={18} weight="bold" />
+                  <b>Versi {updateInfo.version} Siap Dipasang!</b>
+                </div>
+                <p className="cl-ready-desc">
+                  Paket pembaruan telah diunduh di latar belakang. Klik tombol di bawah untuk memasang dan memulai ulang aplikasi sekarang.
+                </p>
+                {updateInfo.notes && (
+                  <div className="cl-ready-notes">
+                    <div className="cl-notes-title">Catatan Rilis:</div>
+                    <pre>{updateInfo.notes}</pre>
+                  </div>
+                )}
+                <button type="button" className="btn btn-primary btn-block" onClick={onInstallUpdate}>
+                  Pasang Pembaruan Sekarang
+                </button>
+              </div>
+            )}
+
+            {updateInfo?.status === 'error' && (
+              <div className="cl-update-alert cl-update-error">
+                <WarningDiamond size={17} weight="fill" />
+                <span>{updateInfo.message ? `Pengecekan gagal: ${updateInfo.message}` : 'Tidak dapat menghubungi GitHub.'}</span>
+              </div>
+            )}
+
+            {updateInfo?.status !== 'ready' && (
+              <button
+                type="button"
+                className="btn btn-block cl-btn-check-update"
+                onClick={onCheckUpdates}
+                disabled={updateInfo?.status === 'checking'}>
+                <ArrowsClockwise size={15} className={updateInfo?.status === 'checking' ? 'spin' : ''} />
+                {updateInfo?.status === 'checking' ? 'Sedang Memeriksa...' : 'Periksa Pembaruan'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ClientApp() {
   const [theme, setTheme] = useState(readTheme);
   const [tab, setTab] = useState('home');
 
   const [state, setState] = useState({ connected: false, unitId: null, teacher: null });
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState({ status: 'idle', currentVersion: '1.0.3' });
+
+  function checkForUpdates() {
+    setUpdateInfo((prev) => ({ ...prev, status: 'checking' }));
+    send('checkUpdates');
+  }
+
+  function installUpdateNow() {
+    send('installUpdateNow');
+  }
+
   const [student, setStudent] = useState(null);
   const [helpRaised, setHelpRaised] = useState(false);
   const [messages, setMessages] = useState([]);
@@ -369,15 +514,7 @@ export default function ClientApp() {
   /// Kata kunci penyaring daftar berkas. Lihat catatan di layar Berkas.
   const [fileQuery, setFileQuery] = useState('');
 
-  /*
-    Nama unit yang diketik mahasiswa, dan apakah kotaknya sedang dibuka.
 
-    Draf disimpan terpisah dari state.selfName supaya pembaruan keadaan yang
-    datang di tengah pengetikan tidak menimpa apa yang sedang diketik. Keadaan
-    itu tiba tiap beberapa detik, jadi tanpa pemisahan ini nama yang panjang
-    tidak akan pernah selesai diketik.
-  */
-  const [nameDraft, setNameDraft] = useState(null);
 
   /// Judul sesi ujian yang berjalan, null bila tidak ada.
   const [exam, setExam] = useState(null);
@@ -618,9 +755,20 @@ export default function ClientApp() {
       setTimeout(() => setFreshFile((c) => (c === m.savedPath ? null : c)), 2200);
     });
 
+    const offUpdateStatus = on('updateStatus', (m) => {
+      setUpdateInfo((prev) => ({ ...prev, ...m }));
+    });
+    const offUpdateReady = on('updateReady', (m) => {
+      setUpdateInfo({
+        status: 'ready',
+        version: m.version,
+        notes: m.notes,
+      });
+    });
+
     send('ready');
     return () => { offState(); offStudent(); offHelp(); offChat(); offChatReset(); offFile(); offInbox(); offLive(); offLiveSize();
-      offConsent(); offConsentClosed(); offExam(); };
+      offConsent(); offConsentClosed(); offExam(); offUpdateStatus(); offUpdateReady(); };
   }, []);
 
   /*
@@ -767,16 +915,7 @@ export default function ClientApp() {
     send('helpToggle', { raised: next });
   }
 
-  function saveUnitName() {
-    if (nameDraft === null) return;
-    const name = nameDraft.trim();
 
-    // Dikirim ke host, lalu draf dilepas. Keadaan berikutnya membawa nama yang
-    // benar-benar tersimpan — jadi bila penyimpanannya gagal, kotaknya kembali
-    // ke nilai lama alih-alih menampilkan nama yang sebenarnya tidak ada.
-    send('setUnitName', { displayName: name });
-    setNameDraft(null);
-  }
 
   /* ================= layar masuk ================= */
 
@@ -808,10 +947,24 @@ export default function ClientApp() {
             </div>
 
             <div className="cw-foot rv" style={{ '--d': '280ms' }}>
-              <span className={`live-dot${state.connected ? '' : ' off'}`} />
-              {state.connected
-                ? `${state.unitId ?? 'unit belum diketahui'} · terhubung`
-                : 'menunggu sambungan ke laboratorium'}
+              <div className="cw-foot-row">
+                <div className="cw-foot-conn">
+                  <span className={`live-dot${state.connected ? '' : ' off'}`} />
+                  <span>
+                    {state.connected
+                      ? `${state.unitId ?? 'PC Mahasiswa'} · terhubung ke ${state.labName || 'laboratorium'}`
+                      : 'menunggu sambungan ke laboratorium'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="cw-ver-btn"
+                  onClick={() => setUpdateModalOpen(true)}
+                  title="Klik untuk info versi & periksa pembaruan">
+                  v{state.version || updateInfo.currentVersion || '1.0.3'}
+                  {updateInfo.status === 'ready' && <span className="cl-update-badge" />}
+                </button>
+              </div>
             </div>
           </div>
         </aside>
@@ -868,6 +1021,14 @@ export default function ClientApp() {
             </div>
           </div>
         </main>
+        <AboutUpdateModal
+          open={updateModalOpen}
+          onClose={() => setUpdateModalOpen(false)}
+          state={state}
+          updateInfo={updateInfo}
+          onCheckUpdates={checkForUpdates}
+          onInstallUpdate={installUpdateNow}
+        />
       </div>
     );
   }
@@ -944,6 +1105,14 @@ export default function ClientApp() {
   return (
     <div className={`cl${exam ? ' exam' : ''}`}>
       {consentDialog}
+      <AboutUpdateModal
+        open={updateModalOpen}
+        onClose={() => setUpdateModalOpen(false)}
+        state={state}
+        updateInfo={updateInfo}
+        onCheckUpdates={checkForUpdates}
+        onInstallUpdate={installUpdateNow}
+      />
 
       {/*
           Papan mode ujian: bilah tipis di paling atas, bukan dialog.
@@ -982,6 +1151,12 @@ export default function ClientApp() {
 
         <div className="rail-sp" />
 
+        <button className="rail-btn" title="Tentang Retriva & Pembaruan"
+          onClick={() => setUpdateModalOpen(true)}>
+          <Info size={18} />
+          {updateInfo.status === 'ready' && <span className="rail-dot" />}
+        </button>
+
         <button className="rail-btn" title="Ganti tema"
           onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
           {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
@@ -1000,6 +1175,14 @@ export default function ClientApp() {
             <span className={`live-dot${state.connected ? '' : ' off'}`} />
             {state.unitId ?? 'unit belum diketahui'}
           </span>
+          <button
+            type="button"
+            className={`cl-chip cl-version-chip${updateInfo.status === 'ready' ? ' has-update' : ''}`}
+            onClick={() => setUpdateModalOpen(true)}
+            title="Klik untuk info versi & periksa pembaruan">
+            <span>v{state.version || updateInfo.currentVersion || '1.0.3'}</span>
+            {updateInfo.status === 'ready' && <span className="cl-update-badge" />}
+          </button>
           <div className="sp" />
           {/* Tamu ditandai di layarnya sendiri, bukan hanya di panel asisten.
               Mahasiswa yang mengira dirinya tercatat presensi padahal masuk
@@ -1034,53 +1217,10 @@ export default function ClientApp() {
                 <div className="cl-hi">{greeting()},</div>
                 <h2>{firstName(student.displayName)}</h2>
                 <p>
-                  Kamu duduk di <b>{state.selfName || state.unitId || 'unit ini'}</b>
+                  Kamu duduk di <b>{state.unitId || 'PC Mahasiswa'}</b>
                   {state.teacher ? <> · pengajar <b>{state.teacher}</b></> : null}.
                   Aplikasi berjalan di latar; kamu bisa bekerja seperti biasa.
                 </p>
-              </div>
-
-              {/*
-                Menamai unit sendiri.
-
-                Nama mesin Windows di laptop pribadi hampir selalu tidak berguna
-                bagi asisten — "DESKTOP-4F9K2M1" tidak memberi tahu siapa pun
-                siapa yang duduk di mana. Satu-satunya orang yang tahu jawabannya
-                duduk di depan layar ini.
-
-                Yang diketik di sini TIDAK menimpa penamaan asisten. Bila unit
-                ini sudah punya nama dari panel, nama itulah yang tetap dipakai,
-                dan yang ini hanya mengisi kekosongan.
-              */}
-              <div className="cl-name rv" style={{ '--d': '90ms' }}>
-                <label htmlFor="cl-unit-name">Nama unit ini</label>
-                <div className="cl-name-row">
-                  <input
-                    id="cl-unit-name"
-                    value={nameDraft ?? state.selfName ?? ''}
-                    maxLength={40}
-                    placeholder={state.unitId ?? 'mis. Laptop Sinta'}
-                    onChange={(e) => setNameDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') saveUnitName();
-                      if (e.key === 'Escape') setNameDraft(null);
-                    }} />
-
-                  {nameDraft !== null && nameDraft !== (state.selfName ?? '') && (
-                    <>
-                      <button className="btn btn-primary btn-sm" onClick={saveUnitName}>
-                        Simpan
-                      </button>
-                      <button className="btn btn-quiet btn-sm" onClick={() => setNameDraft(null)}>
-                        Batal
-                      </button>
-                    </>
-                  )}
-                </div>
-                <span className="cl-name-hint">
-                  Dipakai asisten untuk mengenali unitmu di panel. Kosongkan untuk
-                  kembali memakai {state.unitId ?? 'nama bawaan'}.
-                </span>
               </div>
 
               {/*
@@ -1096,14 +1236,14 @@ export default function ClientApp() {
                 <div className="cl-strip-div" />
                 <div className="cl-strip-item">
                   <span>Unit</span>
-                  <b className="num">{state.selfName || state.unitId || '—'}</b>
+                  <b className="num">{state.unitId || '—'}</b>
                 </div>
                 <div className="cl-strip-div" />
                 <div className="cl-strip-item">
                   <span>Sambungan</span>
-                  <b className="cl-strip-live">
+                  <b className="cl-strip-live" title={state.connected ? `Terhubung ke ${state.labName || 'Laboratorium'}` : 'Terputus'}>
                     <span className={`live-dot${state.connected ? '' : ' off'}`} />
-                    {state.connected ? 'aktif' : 'terputus'}
+                    {state.connected ? (state.labName || 'Terhubung ke Lab') : 'Terputus'}
                   </b>
                 </div>
               </div>
