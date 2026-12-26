@@ -7,8 +7,19 @@ namespace Retriva.Shared;
 /// </summary>
 public static class RetrivaVersion
 {
-    /// <summary>Nomor versi saat ini (SemVer: Major.Minor.Patch).</summary>
-    public const string Current = "1.0.5";
+    /// <summary>Nomor versi saat ini (SemVer: Major.Minor.Patch-prerelease).</summary>
+    public const string Current = "1.0.6-beta";
+
+    /// <summary>
+    /// Penanda edisi eksklusif Beta / Tester.
+    /// Pada edisi ini fitur penyembunyian jendela dari tangkapan layar
+    /// (WDA_EXCLUDEFROMCAPTURE) dinonaktifkan sementara agar seluruh antarmuka
+    /// dapat direkam (screen record) dan diambil tangkapan layarnya (screenshot).
+    /// </summary>
+    public const bool IsBetaTester = true;
+
+    /// <summary>Label edisi untuk ditampilkan pada antarmuka.</summary>
+    public const string EditionLabel = "BETA · TESTER";
 
     /// <summary>Pemilik dan repositori GitHub resmi untuk rilis dan pembaruan.</summary>
     public const string GitHubOwner = "MichaelCP011";
@@ -29,5 +40,10 @@ public static class RetrivaVersion
         return string.Compare(cleanCandidate, cleanCurrent, StringComparison.OrdinalIgnoreCase) > 0;
     }
 
-    private static string Clean(string v) => v.Trim().TrimStart('v', 'V');
+    public static string Clean(string v)
+    {
+        var s = v.Trim().TrimStart('v', 'V');
+        var dash = s.IndexOf('-');
+        return dash >= 0 ? s[..dash] : s;
+    }
 }

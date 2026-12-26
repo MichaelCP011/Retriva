@@ -134,6 +134,8 @@ public sealed class SuperadminLink : IAsyncDisposable
     public event Action<string, string>? ThumbnailArrived;
     public event Action<HelpRequest>? HelpChanged;
     public event Action<PanelSummary[]>? PanelsChanged;
+    public event Action<RejectedUnitAttempt[]>? RejectedUnitsChanged;
+    public IReadOnlyList<RejectedUnitAttempt> RejectedUnits { get; private set; } = [];
 
     /// <summary>
     /// Daftar unit terakhir yang diterima.
@@ -217,6 +219,11 @@ public sealed class SuperadminLink : IAsyncDisposable
         hub.On<string, string>("Thumbnail", (unitId, dataUrl) => ThumbnailArrived?.Invoke(unitId, dataUrl));
         hub.On<HelpRequest>("Help", r => HelpChanged?.Invoke(r));
         hub.On<PanelSummary[]>("Panels", p => PanelsChanged?.Invoke(p));
+        hub.On<RejectedUnitAttempt[]>("RejectedUnits", r =>
+        {
+            RejectedUnits = r;
+            RejectedUnitsChanged?.Invoke(r);
+        });
 
         // Peran berubah tanpa perlu menyambung ulang.
         //
@@ -593,6 +600,12 @@ public sealed class SuperadminLink : IAsyncDisposable
 
     public Task<Dictionary<string, string>> GetMacAddressesAsync()
         => Hub.InvokeAsync<Dictionary<string, string>>("GetMacAddresses");
+
+    public Task<RejectedUnitAttempt[]> GetRejectedUnitsAsync()
+        => Hub.InvokeAsync<RejectedUnitAttempt[]>("GetRejectedUnits");
+
+    public Task<bool> AdmitRejectedUnitAsync(string unitId)
+        => Hub.InvokeAsync<bool>("AdmitRejectedUnit", unitId);
 
     public Task<PanelSummary[]> GetPanelsAsync() => Hub.InvokeAsync<PanelSummary[]>("GetPanels");
 

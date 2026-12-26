@@ -189,7 +189,18 @@ export default function Settings({ units, settings, updateInfo, can = () => true
           <h3 className="mt">Status &amp; Informasi Sistem</h3>
           <table className="table">
             <tbody>
-              <tr><td>Versi Aplikasi</td><td className="mono" style={{ fontWeight: 600, color: 'var(--accent)' }}>v{settings?.appVersion ?? '1.0.3'}</td></tr>
+              <tr>
+                <td>Versi Aplikasi</td>
+                <td className="mono" style={{ fontWeight: 600, color: 'var(--accent)' }}>
+                  v{settings?.appVersion ?? '1.0.6-beta'}
+                </td>
+              </tr>
+              <tr>
+                <td>Edisi Rilis</td>
+                <td className="mono" style={{ fontWeight: 600, color: '#fbbf24' }}>
+                  Beta / Tester (Screen Capture &amp; Record Aktif)
+                </td>
+              </tr>
               <tr><td>Peran Panel</td><td className="mono">{settings?.role ?? '—'}</td></tr>
               <tr><td>Transport</td><td className="mono">HTTPS · TLS terenkripsi</td></tr>
               <tr><td>Folder Data</td><td className="mono" style={{ fontSize: 11 }}>{settings?.dataDirectory ?? '—'}</td></tr>
@@ -246,7 +257,7 @@ export default function Settings({ units, settings, updateInfo, can = () => true
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 600 }}>
-                  Versi Aplikasi: <span style={{ color: 'var(--accent)' }}>v{settings?.appVersion ?? '1.0.3'}</span>
+                  Versi Aplikasi: <span style={{ color: 'var(--accent)' }}>v{settings?.appVersion ?? '1.0.6-beta'}</span>
                 </div>
                 <div style={{ fontSize: 11.5, color: 'var(--ink-dim)', marginTop: 2 }}>
                   {updateInfo?.ready

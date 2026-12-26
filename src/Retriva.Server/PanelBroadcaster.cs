@@ -94,7 +94,10 @@ public sealed class PanelBroadcaster(
                     var clients = panelHub.Clients.Clients(targets);
 
                     if (pushUnits)
+                    {
                         await clients.SendAsync("Units", BuildUnits(), stoppingToken);
+                        await clients.SendAsync("RejectedUnits", registry.RejectedAttempts(), stoppingToken);
+                    }
 
                     if (pushActivity)
                         await clients.SendAsync("Activity", BuildActivity(), stoppingToken);

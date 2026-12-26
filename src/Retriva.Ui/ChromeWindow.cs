@@ -272,6 +272,26 @@ public abstract class ChromeWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 0, 0),
         });
+        left.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(0x28, 0xF5, 0x9E, 0x0B)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x80, 0xF5, 0x9E, 0x0B)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(6, 1.5, 6, 1.5),
+            Margin = new Thickness(10, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "Edisi Beta / Tester Eksklusif — Proteksi tangkapan layar dinonaktifkan sementara untuk keperluan perekaman layar & dokumentasi.",
+            Child = new TextBlock
+            {
+                Text = "BETA · TESTER",
+                Foreground = new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24)),
+                FontFamily = new FontFamily("Consolas, Segoe UI"),
+                FontSize = 9.5,
+                FontWeight = FontWeights.Bold,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        });
 
         Grid.SetColumn(left, 0);
         bar.Children.Add(left);

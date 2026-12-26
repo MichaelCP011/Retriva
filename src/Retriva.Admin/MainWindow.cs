@@ -150,6 +150,7 @@ public sealed class MainWindow : ChromeWindow
         _link.PanelsChanged += OnPanelsChanged;
         _link.BroadcastChanged += OnBroadcastStateChanged;
         _link.HelpChanged += OnHelpChanged;
+        _link.RejectedUnitsChanged += OnRejectedUnitsChanged;
 
         Activated += (_, _) => StopFlash();
 
@@ -168,6 +169,7 @@ public sealed class MainWindow : ChromeWindow
             _link.PanelsChanged -= OnPanelsChanged;
             _link.BroadcastChanged -= OnBroadcastStateChanged;
             _link.HelpChanged -= OnHelpChanged;
+            _link.RejectedUnitsChanged -= OnRejectedUnitsChanged;
             _previewTimer.Stop();
             StopSourcePreview();
             _remoteTimer.Stop();
@@ -287,8 +289,16 @@ public sealed class MainWindow : ChromeWindow
                 PushSettings();
                 PushLinkStatus();
                 PushUnits();
+                PushRejectedUnits();
                 PushActivity();
                 PushCaptureSources();
+                break;
+
+            case "repairUnit":
+            case "repairAllUnits":
+            case "admitRejectedUnit":
+            case "refreshDiagnostics":
+                HandleTroubleshooting(msg.Type, json);
                 break;
 
             case "checkUpdates":
@@ -448,6 +458,7 @@ public sealed class MainWindow : ChromeWindow
     /// aktif padahal unitnya baru saja putus.
     /// </summary>
     private IReadOnlyList<UnitSnapshot> _units = [];
+    private IReadOnlyList<RejectedUnitAttempt> _rejectedUnits = [];
     private IReadOnlyList<ActivityEntryDto> _activity = [];
 
     /// <summary>
@@ -489,21 +500,9 @@ public sealed class MainWindow : ChromeWindow
         // memang sedang tidak ada isinya.
         var units = await _link.GetUnitsAsync();
         var entries = await _link.GetActivityAsync(40);
+        RejectedUnitAttempt[] rejected = [];
+        try { rejected = await _link.GetRejectedUnitsAsync(); } catch { }
 
-        /*
-            SELURUH SENTUHAN KE KEADAAN UI TERJADI DI THREAD UI.
-
-            Metode ini dijalankan lewat Run, yang memakai Task.Run — jadi
-            badannya berada di thread pool. WebView2 terikat pada thread yang
-            membuatnya dan melempar "The calling thread cannot access this
-            object because a different thread owns it" begitu disentuh dari
-            tempat lain.
-
-            Kamus pratinjau ikut dipindahkan ke sini, bukan hanya pendorongnya:
-            ia dibaca thread UI setiap kali daftar unit digambar, dan menulisnya
-            dari thread lain adalah balapan yang gejalanya jauh lebih jarang dan
-            jauh lebih membingungkan daripada pengecualian yang barusan muncul.
-        */
         await Dispatcher.InvokeAsync(() =>
         {
             foreach (var u in units)
@@ -512,8 +511,10 @@ public sealed class MainWindow : ChromeWindow
             }
 
             _units = units;
+            _rejectedUnits = rejected;
             _activity = entries;
             PushUnits();
+            PushRejectedUnits();
             PushActivity();
         });
     }
@@ -530,6 +531,118 @@ public sealed class MainWindow : ChromeWindow
         _activity = entries;
         PushActivity();
     });
+
+    private void OnRejectedUnitsChanged(RejectedUnitAttempt[] rejected) => Dispatcher.BeginInvoke(() =>
+    {
+        _rejectedUnits = rejected;
+        PushRejectedUnits();
+    });
+
+    private void PushRejectedUnits()
+    {
+        if (!_pageLoaded || _web.CoreWebView2 is null) return;
+
+        var payload = new
+        {
+            type = "rejectedUnits",
+            rejectedUnits = _rejectedUnits.Select(r => new
+            {
+                unitId = r.UnitId,
+                hostName = r.HostName,
+                ipAddress = r.IpAddress,
+                macAddress = r.MacAddress,
+                agentVersion = r.AgentVersion,
+                reason = r.Reason,
+                lastAttemptAt = r.LastAttemptAt,
+                attemptCount = r.AttemptCount,
+            }),
+        };
+
+        _web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload, JsonOpts));
+    }
+
+    private void HandleTroubleshooting(string type, string json)
+    {
+        var req = JsonSerializer.Deserialize<TroubleshootingRequest>(json, JsonOpts);
+
+        switch (type)
+        {
+            case "refreshDiagnostics":
+                Run(async () =>
+                {
+                    var units = await _link.GetUnitsAsync();
+                    var rejected = await _link.GetRejectedUnitsAsync();
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        _units = units;
+                        _rejectedUnits = rejected;
+                        PushUnits();
+                        PushRejectedUnits();
+                        PushToast("Data diagnostik seluruh unit disegarkan");
+                    });
+                }, "menyegarkan diagnostik unit");
+                break;
+
+            case "admitRejectedUnit":
+                if (req?.UnitId is not { Length: > 0 } admitUnit) return;
+                Run(async () =>
+                {
+                    var ok = await _link.AdmitRejectedUnitAsync(admitUnit);
+                    var rejected = await _link.GetRejectedUnitsAsync();
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        _rejectedUnits = rejected;
+                        PushRejectedUnits();
+                        PushToast(ok
+                            ? $"Unit {admitUnit} diizinkan — akan masuk otomatis pada percobaan berikutnya"
+                            : $"Gagal mengizinkan unit {admitUnit}", !ok);
+                    });
+                }, $"mengizinkan unit {admitUnit}");
+                break;
+
+            case "repairUnit":
+                if (req?.UnitId is not { Length: > 0 } targetUnit) return;
+                Dispatch(new RepairUnitCommand
+                {
+                    RestartClient = req.RestartClient ?? true,
+                    RunDiagnostics = true,
+                    ReconnectCoordinator = req.ReconnectCoordinator ?? false,
+                }, "unit.repair", [targetUnit], $"Perintah pemulihan (Self-Heal) dikirim ke {targetUnit}");
+                break;
+
+            case "repairAllUnits":
+            {
+                var degraded = _units
+                    .Where(u => u.Status != UnitStatus.Offline && (!u.ClientConnected || !u.ScreenCaptureOk || u.Issues.Length > 0))
+                    .Select(u => u.UnitId)
+                    .ToArray();
+
+                var targets = degraded.Length > 0
+                    ? degraded
+                    : _units.Where(u => u.Status != UnitStatus.Offline).Select(u => u.UnitId).ToArray();
+
+                if (targets.Length == 0)
+                {
+                    PushToast("Tidak ada unit online untuk diperbaiki", true);
+                    return;
+                }
+
+                Dispatch(new RepairUnitCommand
+                {
+                    RestartClient = true,
+                    RunDiagnostics = true,
+                }, "unit.repair", targets, $"Memulihkan {targets.Length} unit secara otomatis…");
+                break;
+            }
+        }
+    }
+
+    private sealed record TroubleshootingRequest
+    {
+        public string? UnitId { get; init; }
+        public bool? RestartClient { get; init; }
+        public bool? ReconnectCoordinator { get; init; }
+    }
 
     private void OnLinkStatusChanged() => Dispatcher.BeginInvoke(() =>
     {
@@ -786,6 +899,11 @@ public sealed class MainWindow : ChromeWindow
 
                 helpRequestedAt = u.HelpRequestedAt,
                 unread = u.Unread,
+                agentVersion = u.AgentVersion,
+                clientConnected = u.ClientConnected,
+                clientVersion = u.ClientVersion,
+                screenCaptureOk = u.ScreenCaptureOk,
+                issues = u.Issues,
             }),
         };
 

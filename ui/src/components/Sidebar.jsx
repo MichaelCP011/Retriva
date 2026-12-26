@@ -67,9 +67,20 @@ export function NavPanel({ view, onNavigate, onOpenAbout, unitCount, online, pan
         </div>
       ))}
 
-      <div className="nav-foot" style={{ cursor: 'pointer', transition: 'color 0.15s ease' }} onClick={onOpenAbout} title="Klik untuk info versi & pembaruan">
+      <div className="nav-foot" style={{ cursor: 'pointer', transition: 'color 0.15s ease', display: 'flex', alignItems: 'center', gap: 6 }} onClick={onOpenAbout} title="Klik untuk info versi & edisi Beta/Tester">
         <span className={`badge-dot${online ? '' : ' off'}`} />
-        Retriva v{appVersion ?? '1.0.3'} · port 8443
+        <span>Retriva v{appVersion ?? '1.0.6-beta'}</span>
+        <span style={{
+          fontSize: '9px',
+          fontWeight: 700,
+          letterSpacing: '0.5px',
+          padding: '1px 5px',
+          borderRadius: '4px',
+          background: 'rgba(245, 158, 11, 0.16)',
+          border: '1px solid rgba(245, 158, 11, 0.45)',
+          color: '#fbbf24',
+          marginLeft: 'auto',
+        }}>TESTER</span>
       </div>
     </nav>
   );

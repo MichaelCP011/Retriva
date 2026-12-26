@@ -82,6 +82,18 @@ public sealed class UnitState
     /// </summary>
     public long BroadcastFrames { get; set; }
 
+    /// <summary>True bila RetrivaClient di sesi desktop pengguna sedang terhubung lewat Named Pipe.</summary>
+    public bool ClientConnected { get; set; } = true;
+
+    /// <summary>Versi RetrivaClient di sesi pengguna.</summary>
+    public string? ClientVersion { get; set; }
+
+    /// <summary>True bila tangkapan layar GDI/pratinjau unit ini berjalan normal.</summary>
+    public bool ScreenCaptureOk { get; set; } = true;
+
+    /// <summary>Daftar kode masalah/diagnostik yang dilaporkan agent.</summary>
+    public string[] Issues { get; set; } = [];
+
     public string Summary =>
         $"{UnitId,-10} {Status,-8} {IpAddress,-16} {HostName,-18} terakhir {LastSeen.LocalDateTime:HH:mm:ss}";
 }
@@ -93,6 +105,7 @@ public sealed class UnitState
 public sealed class UnitRegistry
 {
     private readonly Dictionary<string, UnitState> _byUnitId = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, RejectedUnitAttempt> _rejected = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _gate = new();
 
     /// <summary>Dipicu setiap ada perubahan, dipakai UI untuk menggambar ulang.</summary>
@@ -121,11 +134,57 @@ public sealed class UnitRegistry
                 existing.CoordinatorHost = coordinatorHost;
             existing.Status = UnitStatus.Online;
             existing.LastSeen = DateTimeOffset.UtcNow;
+            _rejected.Remove(req.UnitId);
+            if (!string.IsNullOrWhiteSpace(req.IpAddress))
+            {
+                var byIp = _rejected.Values.Where(r => r.IpAddress == req.IpAddress).Select(r => r.UnitId).ToList();
+                foreach (var k in byIp) _rejected.Remove(k);
+            }
             state = existing;
         }
 
         Changed?.Invoke();
         return state;
+    }
+
+    public void RecordRejectedAttempt(RegisterRequest req, string unitId, string reason)
+    {
+        var key = string.IsNullOrWhiteSpace(unitId) ? req.UnitId : unitId;
+        lock (_gate)
+        {
+            var prevCount = _rejected.TryGetValue(key, out var prev) ? prev.AttemptCount : 0;
+            _rejected[key] = new RejectedUnitAttempt
+            {
+                UnitId = key,
+                HostName = req.HostName,
+                IpAddress = req.IpAddress,
+                MacAddress = req.MacAddress,
+                AgentVersion = req.AgentVersion,
+                Reason = reason,
+                LastAttemptAt = DateTimeOffset.UtcNow,
+                AttemptCount = prevCount + 1,
+            };
+        }
+        Changed?.Invoke();
+    }
+
+    public RejectedUnitAttempt[] RejectedAttempts()
+    {
+        lock (_gate)
+        {
+            return [.. _rejected.Values.OrderByDescending(r => r.LastAttemptAt)];
+        }
+    }
+
+    public bool ClearRejectedAttempt(string unitId)
+    {
+        bool removed;
+        lock (_gate)
+        {
+            removed = _rejected.Remove(unitId);
+        }
+        if (removed) Changed?.Invoke();
+        return removed;
     }
 
     public void ApplyHeartbeat(HeartbeatReport report)
@@ -136,21 +195,14 @@ public sealed class UnitRegistry
             unit.Status = report.Status;
             unit.LastSeen = report.SentAt;
 
-            /*
-                Isi denyut DISIMPAN, bukan dibaca lalu dibuang.
-
-                Sebelumnya hanya Status dan SentAt yang dipakai. Agent mengirim
-                nama pengguna Windows dan NIM mahasiswa setiap beberapa detik,
-                dan keduanya berhenti di baris ini — sementara UnitSnapshot punya
-                medan StudentNim dan StudentName yang tidak pernah terisi.
-                Datanya sudah sampai di koordinator dan dibuang satu baris
-                sebelum menjadi berguna, jadi asisten melihat grid berisi PC-01
-                sampai PC-40 tanpa satu pun nama.
-            */
             unit.StudentNim = report.RetrivaUserNim;
             unit.StudentName = report.RetrivaUserName;
             unit.IsGuest = report.IsGuest;
             unit.BroadcastFrames = report.BroadcastFrames;
+            unit.ClientConnected = report.ClientConnected;
+            unit.ClientVersion = report.ClientVersion;
+            unit.ScreenCaptureOk = report.ScreenCaptureOk;
+            unit.Issues = report.Issues ?? [];
         }
         Changed?.Invoke();
     }

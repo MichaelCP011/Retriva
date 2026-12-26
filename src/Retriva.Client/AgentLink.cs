@@ -26,9 +26,14 @@ public sealed class AgentLink : IAsyncDisposable
     private readonly SemaphoreSlim _writeGate = new(1, 1);
 
     public bool Connected => _pipe?.IsConnected == true;
+    public bool ConsoleConnected { get; private set; }
+    public string? ConsoleEndpoint { get; private set; }
+    public string? LastError { get; private set; }
+    public string AgentVersion { get; private set; } = "";
     public string? UnitId { get; private set; }
 
     public event Action<bool>? ConnectionChanged;
+    public event Action? DiagnosticsChanged;
 
     /// <summary>
     /// Aturan akses yang berlaku, ditentukan koordinator.
@@ -133,7 +138,7 @@ public sealed class AgentLink : IAsyncDisposable
                 {
                     WindowsUser = Environment.UserName,
                     SessionId = Process.GetCurrentProcess().SessionId,
-                    ClientVersion = typeof(AgentLink).Assembly.GetName().Version?.ToString() ?? "1.0.0",
+                    ClientVersion = Retriva.Shared.RetrivaVersion.Current,
                     DocumentsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                 });
 
@@ -185,6 +190,10 @@ public sealed class AgentLink : IAsyncDisposable
                 case AgentWelcome welcome:
                     UnitId = welcome.UnitId;
                     LabName = welcome.LabName;
+                    ConsoleConnected = welcome.ConsoleConnected;
+                    ConsoleEndpoint = welcome.ConsoleEndpoint;
+                    LastError = welcome.LastError;
+                    AgentVersion = welcome.AgentVersion;
                     Policy = welcome.Policy;
                     Log?.Invoke($"Terdaftar sebagai {welcome.UnitId} · konsol "
                               + (welcome.ConsoleConnected ? "tersambung" : "terputus")
@@ -192,9 +201,20 @@ public sealed class AgentLink : IAsyncDisposable
                               + $" · login {(Policy.RequireStudentLogin ? "wajib" : "tidak wajib")}"
                               + $" · tamu {(Policy.AllowGuestAccess ? "boleh" : "tidak")}");
                     PolicyChanged?.Invoke(Policy);
+                    DiagnosticsChanged?.Invoke();
 
                     if (!string.IsNullOrWhiteSpace(welcome.FileInbox))
                         FileInboxChanged?.Invoke(welcome.FileInbox);
+                    break;
+
+                case AgentDiagnosticsUpdate diag:
+                    UnitId = diag.UnitId;
+                    LabName = diag.LabName;
+                    ConsoleConnected = diag.ConsoleConnected;
+                    ConsoleEndpoint = diag.ConsoleEndpoint;
+                    LastError = diag.LastError;
+                    AgentVersion = diag.AgentVersion;
+                    DiagnosticsChanged?.Invoke();
                     break;
 
                 case BeginExamWatch begin:

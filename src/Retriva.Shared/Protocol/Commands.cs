@@ -46,6 +46,7 @@ public static class PowerDelays
 [JsonDerivedType(typeof(ClearChatCommand),      "chat.clear")]
 [JsonDerivedType(typeof(PushFileCommand),       "file.push")]
 [JsonDerivedType(typeof(UpdateLabCommand),      "lab.update")]
+[JsonDerivedType(typeof(RepairUnitCommand),     "unit.repair")]
 public abstract record AgentCommand
 {
     /// <summary>Dipakai agent untuk mengembalikan hasil yang cocok dengan perintahnya.</summary>
@@ -287,4 +288,20 @@ public sealed record UpdateLabCommand : AgentCommand
     public required string TargetVersion { get; init; }
     public required string DownloadUrl { get; init; }
     public string? Sha256 { get; init; }
+}
+
+/// <summary>
+/// Menyuruh agent melakukan pemulihan mandiri (self-healing) dan diagnostik
+/// pada unit yang mengalami kendala fitur di sesi pengguna.
+/// </summary>
+public sealed record RepairUnitCommand : AgentCommand
+{
+    /// <summary>True untuk memaksa peluncuran ulang RetrivaClient di sesi desktop pengguna.</summary>
+    public bool RestartClient { get; init; } = true;
+
+    /// <summary>True untuk menjalankan uji tangkapan layar dan pipa sesi.</summary>
+    public bool RunDiagnostics { get; init; } = true;
+
+    /// <summary>True untuk menyambung ulang paksa ke koordinator.</summary>
+    public bool ReconnectCoordinator { get; init; }
 }

@@ -372,6 +372,37 @@ public sealed record UnitSnapshot
 
     public string? StudentNim { get; init; }
     public string? StudentName { get; init; }
+
+    /// <summary>Versi RetrivaAgent yang berjalan di layanan Windows unit.</summary>
+    public string AgentVersion { get; init; } = "";
+
+    /// <summary>True bila RetrivaClient di sesi desktop pengguna sedang terhubung lewat Named Pipe.</summary>
+    public bool ClientConnected { get; init; } = true;
+
+    /// <summary>Versi RetrivaClient yang terhubung di sesi pengguna.</summary>
+    public string? ClientVersion { get; init; }
+
+    /// <summary>True bila tangkapan layar (GDI/pratinjau) di unit ini berjalan normal.</summary>
+    public bool ScreenCaptureOk { get; init; } = true;
+
+    /// <summary>Daftar masalah kesehatan/diagnostik yang sedang aktif di unit ini.</summary>
+    public string[] Issues { get; init; } = [];
+}
+
+/// <summary>
+/// Catatan percobaan sambungan unit yang ditolak oleh Superadmin,
+/// agar operator dapat melihat PC yang gagal masuk dan memulihkannya dengan 1 klik.
+/// </summary>
+public sealed record RejectedUnitAttempt
+{
+    public required string UnitId { get; init; }
+    public required string HostName { get; init; }
+    public required string IpAddress { get; init; }
+    public required string MacAddress { get; init; }
+    public required string AgentVersion { get; init; }
+    public required string Reason { get; init; }
+    public required DateTimeOffset LastAttemptAt { get; init; }
+    public int AttemptCount { get; init; } = 1;
 }
 
 public sealed record ActivityEntryDto(

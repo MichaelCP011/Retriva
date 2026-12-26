@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -94,10 +97,11 @@ public static class LabRediscovery
         catch (SocketException ex)
         {
             log.LogWarning("Pencarian lab dinamis gagal: {Message}", ex.Message);
-            return null;
         }
 
-        return null;
+        // Fallback: bila multicast UDP 239.77.82.84:9102 diblokir switch lab (IGMP snooping / client isolation)
+        // atau terhalang adapter virtual, pindai port TCP 8443 pada subnet /24 lokal secara paralel.
+        return ScanSubnetForCoordinator(8443, null, log);
     }
 
     /// <summary>
@@ -188,12 +192,137 @@ public static class LabRediscovery
 
         // Ketiga keadaan ini DIBEDAKAN di log, karena perbaikannya berbeda.
         if (heard == 0)
-            log.LogInformation("Tidak ada beacon lab terdengar — koordinator mati, "
-                             + "beda jaringan, atau multicast diblokir switch");
+        {
+            log.LogInformation("Tidak ada beacon lab terdengar — mencoba pemindaian TCP subnet untuk mencari koordinator...");
+            var scanned = ScanSubnetForCoordinator(8443, expectedThumbprint, log);
+            if (scanned is not null)
+                return $"https://{scanned.Host}:{scanned.Port}";
+        }
         else if (rejected > 0)
             log.LogWarning("{Count} lab terdengar, tetapi sidik jarinya tidak cocok. "
                          + "Unit ini terikat pada lab lain — pindah lab menuntut "
                          + "konfigurasi ulang dengan kode pendaftaran lab tujuan.", rejected);
+
+        return null;
+    }
+
+    /// <summary>
+    /// Memindai sebuah host/IP secara langsung pada port TCP koordinator dan mengambil sidik jari sertifikat TLS-nya.
+    /// Dipakai baik saat pemindaian subnet otomatis maupun saat pengguna memasukkan IP Superadmin secara manual.
+    /// </summary>
+    public static DiscoveredLab? ProbeHost(string host, int port, int timeoutMs = 600, string? expectedThumbprint = null)
+    {
+        try
+        {
+            using var tcp = new TcpClient();
+            var connectTask = tcp.ConnectAsync(host, port);
+            if (!connectTask.Wait(timeoutMs) || !tcp.Connected) return null;
+
+            string? actualThumbprint = null;
+            string labName = "Laboratorium";
+
+            using var ssl = new SslStream(tcp.GetStream(), false, (_, cert, _, _) =>
+            {
+                if (cert is not null)
+                {
+                    using var x509 = new X509Certificate2(cert);
+                    actualThumbprint = x509.GetCertHashString(HashAlgorithmName.SHA256);
+                    var cn = x509.GetNameInfo(X509NameType.SimpleName, false);
+                    if (!string.IsNullOrWhiteSpace(cn)) labName = cn;
+                }
+                return true;
+            });
+
+            var authTask = ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = host,
+                RemoteCertificateValidationCallback = (_, _, _, _) => true,
+            });
+            if (!authTask.Wait(timeoutMs)) return null;
+
+            if (string.IsNullOrWhiteSpace(actualThumbprint)) return null;
+
+            if (!string.IsNullOrWhiteSpace(expectedThumbprint))
+            {
+                var normExpected = expectedThumbprint.Replace(":", "").Replace(" ", "").Trim();
+                if (!string.Equals(actualThumbprint, normExpected, StringComparison.OrdinalIgnoreCase))
+                    return null;
+            }
+
+            return new DiscoveredLab(host, port, actualThumbprint, labName);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Memindai seluruh subnet IPv4 /24 milik antarmuka fisik yang aktif untuk mencari
+    /// Superadmin pada port TCP (default 8443) ketika multicast UDP diblokir oleh switch.
+    /// </summary>
+    public static DiscoveredLab? ScanSubnetForCoordinator(int port, string? expectedThumbprint, ILogger log)
+    {
+        try
+        {
+            var localPrefixes = new List<(string Prefix, int SelfOctet)>();
+
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+
+                // Utamakan kartu fisik, lewati adapter virtual umum bila ada
+                var desc = nic.Description ?? "";
+                if (desc.Contains("Virtual", StringComparison.OrdinalIgnoreCase) ||
+                    desc.Contains("VMware", StringComparison.OrdinalIgnoreCase) ||
+                    desc.Contains("VBox", StringComparison.OrdinalIgnoreCase) ||
+                    desc.Contains("WSL", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                foreach (var ua in nic.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    var bytes = ua.Address.GetAddressBytes();
+                    if (bytes is [169, 254, ..] or [127, ..]) continue;
+
+                    var prefix = $"{bytes[0]}.{bytes[1]}.{bytes[2]}.";
+                    if (!localPrefixes.Any(p => p.Prefix == prefix))
+                        localPrefixes.Add((prefix, bytes[3]));
+                }
+            }
+
+            foreach (var (prefix, selfOctet) in localPrefixes)
+            {
+                log.LogInformation("Memindai subnet {Prefix}0/24 pada port TCP {Port} untuk mencari Superadmin...", prefix, port);
+
+                DiscoveredLab? found = null;
+                using var cts = new CancellationTokenSource();
+
+                Parallel.For(1, 255, new ParallelOptions { MaxDegreeOfParallelism = 48, CancellationToken = cts.Token }, (octet, state) =>
+                {
+                    if (octet == selfOctet || state.IsStopped) return;
+                    var candidateIp = $"{prefix}{octet}";
+                    var res = ProbeHost(candidateIp, port, timeoutMs: 350, expectedThumbprint);
+                    if (res is not null)
+                    {
+                        Interlocked.CompareExchange(ref found, res, null);
+                        state.Stop();
+                    }
+                });
+
+                if (found is not null)
+                {
+                    log.LogInformation("Superadmin ditemukan lewat pemindaian TCP subnet di {Host}:{Port} ({Lab})",
+                        found.Host, found.Port, found.LabName);
+                    return found;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            log.LogDebug("Pemindaian subnet TCP selesai/terhenti: {Message}", ex.Message);
+        }
 
         return null;
     }

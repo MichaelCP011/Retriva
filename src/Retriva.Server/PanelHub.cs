@@ -317,6 +317,8 @@ public sealed class PanelHub(
 
         PushFileCommand => PanelRights.FileShare,
 
+        RepairUnitCommand => PanelRights.ManageUnits,
+
         _ => PanelRights.ManageCredentials,
     };
 
@@ -874,6 +876,31 @@ public sealed class PanelHub(
             return Task.FromResult(new Dictionary<string, string>());
 
         return Task.FromResult(units.MacAddresses());
+    }
+
+    /* ================= troubleshooting & diagnostik ================= */
+
+    public Task<RejectedUnitAttempt[]> GetRejectedUnits()
+    {
+        if (Authorize(PanelRights.ManageUnits, out _) is null)
+            return Task.FromResult(Array.Empty<RejectedUnitAttempt>());
+
+        return Task.FromResult(registry.RejectedAttempts());
+    }
+
+    /// <summary>
+    /// Mengizinkan/memulihkan unit yang tertahan di daftar penolakan pendaftaran
+    /// (mis. melepas blokir dan menghapus catatan penolakan agar sambungan berikutnya diterima).
+    /// </summary>
+    public Task<bool> AdmitRejectedUnit(string unitId)
+    {
+        if (Authorize(PanelRights.ManageUnits, out _) is not { } panel)
+            return Task.FromResult(false);
+
+        units.SetBlocked(unitId, false);
+        registry.ClearRejectedAttempt(unitId);
+        activity.Write(panel.DisplayName, "troubleshooting.admit", unitId, "Unit diizinkan & blokir dilepas");
+        return Task.FromResult(true);
     }
 
     /* ================= panel lain ================= */

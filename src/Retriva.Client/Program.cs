@@ -118,9 +118,14 @@ public static class Program
             // dimintai apa pun, tetapi panel tetap perlu menyebut seseorang —
             // "PC-07" saja tidak membantu asisten yang mencari orangnya.
             windowsUser: Environment.UserName,
-            labName: link.LabName);
+            labName: link.LabName,
+            consoleConnected: link.ConsoleConnected,
+            consoleEndpoint: link.ConsoleEndpoint,
+            lastError: link.LastError,
+            agentVersion: link.AgentVersion);
 
         link.PolicyChanged += _ => PushState();
+        link.DiagnosticsChanged += PushState;
 
         /* ---------------- agent -> klien ---------------- */
 
@@ -394,6 +399,23 @@ public static class Program
             helpRaised = raised;
             Append(raised ? "[bantuan] diminta" : "[bantuan] dibatalkan");
             _ = link.SendAsync(new StudentHelp { Raised = raised });
+        };
+
+        shell.SetCoordinatorRequested = (host, secret, clearToken) =>
+        {
+            Append($"[diagnostik] mengatur alamat Superadmin manual ke {host}");
+            _ = link.SendAsync(new SetCoordinatorEndpoint
+            {
+                HostOrUrl = host,
+                EnrollmentSecret = secret,
+                ClearToken = clearToken,
+            });
+        };
+
+        shell.SelfHealRequested = resetCredentials =>
+        {
+            Append($"[diagnostik] memicu pemulihan mandiri (reset={resetCredentials})");
+            _ = link.SendAsync(new RunLocalSelfHeal { ResetCredentials = resetCredentials });
         };
 
         link.FileInboxChanged = shell.SetFileInbox;

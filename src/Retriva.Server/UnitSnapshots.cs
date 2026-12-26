@@ -74,6 +74,11 @@ public static class UnitSnapshots
             ThumbnailDataUrl = includeThumbnails ? u.ThumbnailDataUrl : null,
             HelpRequestedAt = u.HelpRequestedAt,
             Unread = unread.GetValueOrDefault(u.UnitId, 0),
+            AgentVersion = u.AgentVersion,
+            ClientConnected = u.ClientConnected,
+            ClientVersion = u.ClientVersion,
+            ScreenCaptureOk = u.ScreenCaptureOk,
+            Issues = u.Issues,
         }).ToArray();
     }
 }

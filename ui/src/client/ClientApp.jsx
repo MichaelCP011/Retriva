@@ -3,7 +3,7 @@ import {
   House, ChatTeardropText, FolderOpen, WarningDiamond, PaperPlaneRight,
   Sun, Moon, SignOut, ArrowSquareOut, ArrowRight, Clock, Broadcast,
   CornersOut, CornersIn, X, MagnifyingGlass, ArrowsClockwise, CheckCircle,
-  DownloadSimple, Info, GithubLogo,
+  DownloadSimple, Info, GithubLogo, Wrench, PlugsConnected, ShieldCheck,
 } from '@phosphor-icons/react';
 import { on, send, isHosted } from '../bridge';
 import LabCanvas from './LabCanvas.jsx';
@@ -413,7 +413,13 @@ function AboutUpdateModal({ open, onClose, state, updateInfo, onCheckUpdates, on
           <div className="cl-info-card">
             <div className="cl-info-row">
               <span className="cl-info-lbl">Versi Aplikasi</span>
-              <span className="cl-ver-tag">v{state?.version || updateInfo?.currentVersion || '1.0.3'}</span>
+              <span className="cl-ver-tag">v{state?.version || updateInfo?.currentVersion || '1.0.6-beta'} · BETA TESTER</span>
+            </div>
+            <div className="cl-info-row">
+              <span className="cl-info-lbl">Edisi Rilis</span>
+              <span className="cl-mono-txt" style={{ color: '#f59e0b', fontWeight: 600 }}>
+                Eksklusif Beta / Tester (Screen Capture Aktif)
+              </span>
             </div>
             <div className="cl-info-row">
               <span className="cl-info-lbl">Identitas Unit</span>
@@ -427,6 +433,21 @@ function AboutUpdateModal({ open, onClose, state, updateInfo, onCheckUpdates, on
             </div>
           </div>
 
+          <div style={{
+            background: 'rgba(245, 158, 11, 0.1)',
+            border: '1px solid rgba(245, 158, 11, 0.35)',
+            borderRadius: '8px',
+            padding: '10px 12px',
+            fontSize: '11.5px',
+            lineHeight: 1.5,
+            color: 'var(--ink-muted)',
+          }}>
+            <b style={{ color: '#f59e0b', display: 'block', marginBottom: 2 }}>
+              Mode Beta / Tester Eksklusif Aktif
+            </b>
+            Proteksi tangkapan layar (<i>Capture Exclusion</i>) dinonaktifkan sementara agar aplikasi dapat direkam (<i>screen record</i>) dan di-<i>screenshot</i> untuk keperluan demonstrasi &amp; dokumentasi.
+          </div>
+
           <div className="cl-update-area">
             {updateInfo?.status === 'checking' && (
               <div className="cl-update-alert cl-update-checking">
@@ -438,7 +459,7 @@ function AboutUpdateModal({ open, onClose, state, updateInfo, onCheckUpdates, on
             {updateInfo?.status === 'latest' && (
               <div className="cl-update-alert cl-update-latest">
                 <CheckCircle size={17} weight="fill" />
-                <span>Aplikasi sudah versi terbaru (v{state?.version || updateInfo?.currentVersion || '1.0.3'}).</span>
+                <span>Aplikasi sudah versi terbaru (v{state?.version || updateInfo?.currentVersion || '1.0.6-beta'}).</span>
               </div>
             )}
 
@@ -487,13 +508,184 @@ function AboutUpdateModal({ open, onClose, state, updateInfo, onCheckUpdates, on
   );
 }
 
+function DiagnosticsModal({ open, onClose, state }) {
+  const [hostInput, setHostInput] = useState('');
+  const [secretInput, setSecretInput] = useState('');
+  const [clearToken, setClearToken] = useState(true);
+  const [statusMsg, setStatusMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  if (!open) return null;
+
+  const pipeOk = Boolean(state?.connected);
+  const consoleOk = Boolean(state?.consoleConnected ?? state?.connected);
+
+  function handleSaveManualIp() {
+    const trimmed = hostInput.trim();
+    if (!trimmed) return;
+    setBusy(true);
+    send('setCoordinatorIp', {
+      host: trimmed,
+      enrollmentSecret: secretInput.trim() || null,
+      clearToken,
+    });
+    setStatusMsg(`Mengarahkan Agent ke ${trimmed} dan menyambung ulang…`);
+    setTimeout(() => setBusy(false), 2200);
+  }
+
+  function handleRunSelfHeal() {
+    setBusy(true);
+    send('runSelfHeal', { resetCredentials: true });
+    setStatusMsg('Memulihkan kredensial lokal & memindai ulang jaringan (Multicast + Subnet /24)…');
+    setTimeout(() => setBusy(false), 2500);
+  }
+
+  return (
+    <div className="cl-modal-backdrop" onClick={onClose}>
+      <div className="cl-modal-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 480 }}>
+        <div className="cl-modal-head">
+          <div className="cl-modal-title-row">
+            <Wrench size={20} style={{ color: 'var(--accent)' }} />
+            <div>
+              <h3>Diagnostik &amp; Anulir Koneksi</h3>
+              <span className="cl-modal-sub">Pemulihan mandiri unit mahasiswa · v{state?.version || '1.0.6-beta'}</span>
+            </div>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} title="Tutup">
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="cl-modal-body">
+          {/* Daftar Pemeriksaan 5 Lapisan */}
+          <div className="cl-info-card">
+            <div className="cl-info-row">
+              <span className="cl-info-lbl">1. Layanan Lokal (Named Pipe)</span>
+              <span className={pipeOk ? 'cl-status-ok' : 'cl-status-bad'}>
+                {pipeOk ? 'Terhubung ke RetrivaAgent' : 'Terputus (Service berhenti)'}
+              </span>
+            </div>
+            <div className="cl-info-row">
+              <span className="cl-info-lbl">2. Koneksi ke Superadmin</span>
+              <span className={consoleOk ? 'cl-status-ok' : 'cl-status-bad'}>
+                {consoleOk
+                  ? `Terhubung (${state?.consoleEndpoint || state?.labName || 'Aktif'})`
+                  : 'Belum Terhubung'}
+              </span>
+            </div>
+            <div className="cl-info-row">
+              <span className="cl-info-lbl">3. Identitas &amp; Sinkronisasi Versi</span>
+              <span className="cl-mono-txt">
+                {state?.unitId || 'Belum ditetapkan'} · Klien v{state?.version || '1.0.6-beta'} / Agent v{state?.agentVersion || state?.version || '1.0.6-beta'}
+              </span>
+            </div>
+            <div className="cl-info-row">
+              <span className="cl-info-lbl">4. Mode Tangkapan Layar</span>
+              <span className="cl-mono-txt" style={{ color: '#f59e0b', fontWeight: 600 }}>
+                Aktif (Beta/Tester · Dapat Direkam)
+              </span>
+            </div>
+            <div className="cl-info-row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+              <span className="cl-info-lbl">5. Status Diagnostik Terakhir Agent</span>
+              <span className="cl-mono-txt" style={{ fontSize: 11, color: state?.lastError ? 'var(--bad)' : 'var(--ink-muted)' }}>
+                {state?.lastError || 'Tidak ada galat tercatat — jalur komunikasi normal.'}
+              </span>
+            </div>
+          </div>
+
+          {/* Tombol Self-Heal Satu Klik */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-block"
+              disabled={busy || !pipeOk}
+              onClick={handleRunSelfHeal}
+              style={{ justifyContent: 'center', gap: 8, padding: '9px 12px' }}>
+              <ArrowsClockwise size={15} className={busy ? 'spin' : ''} />
+              Pulihkan &amp; Cari Ulang Koordinator Otomatis (Self-Heal)
+            </button>
+          </div>
+
+          {/* Form Input Manual IP Superadmin (Bypass UDP Multicast) */}
+          <div
+            style={{
+              background: 'var(--surface-sunken)',
+              border: '1px solid var(--divider)',
+              borderRadius: 10,
+              padding: 12,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}>
+            <div style={{ fontWeight: 700, fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <PlugsConnected size={15} style={{ color: 'var(--accent)' }} />
+              Tautkan Manual ke IP PC Superadmin (Bypass Multicast)
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--ink-muted)', lineHeight: 1.45 }}>
+              Gunakan fitur ini bila PC tidak terdeteksi di Superadmin karena switch jaringan memblokir sinyal <i>UDP Multicast</i> atau terdapat adapter virtual (WSL/VMware/VirtualBox).
+            </div>
+
+            <div className="field" style={{ marginBottom: 4 }}>
+              <label style={{ fontSize: 11 }}>Alamat IP atau Hostname PC Superadmin</label>
+              <input
+                value={hostInput}
+                onChange={(e) => setHostInput(e.target.value)}
+                placeholder={state?.consoleEndpoint || 'Contoh: 192.168.1.10'}
+                disabled={!pipeOk || busy}
+              />
+            </div>
+
+            <div className="field" style={{ marginBottom: 4 }}>
+              <label style={{ fontSize: 11 }}>Kunci Pendaftaran Lab (Opsional — kosongkan untuk ambil otomatis)</label>
+              <input
+                value={secretInput}
+                onChange={(e) => setSecretInput(e.target.value)}
+                placeholder="Otomatis diekstrak dari sertifikat TLS port 8443"
+                disabled={!pipeOk || busy}
+              />
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, cursor: 'pointer', color: 'var(--ink-muted)' }}>
+              <input
+                type="checkbox"
+                checked={clearToken}
+                onChange={(e) => setClearToken(e.target.checked)}
+                disabled={!pipeOk || busy}
+              />
+              Reset token perangkat lama (mengatasi masalah kloning disk / pindah lab)
+            </label>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-block"
+              disabled={!pipeOk || busy || !hostInput.trim()}
+              onClick={handleSaveManualIp}
+              style={{ marginTop: 4 }}>
+              <ShieldCheck size={15} />
+              Simpan IP &amp; Hubungkan Sekarang
+            </button>
+          </div>
+
+          {statusMsg && (
+            <div className="cl-update-alert cl-update-checking" style={{ fontSize: 11.5 }}>
+              <CheckCircle size={15} weight="fill" />
+              <span>{statusMsg}</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ClientApp() {
   const [theme, setTheme] = useState(readTheme);
   const [tab, setTab] = useState('home');
 
   const [state, setState] = useState({ connected: false, unitId: null, teacher: null });
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
-  const [updateInfo, setUpdateInfo] = useState({ status: 'idle', currentVersion: '1.0.3' });
+  const [diagModalOpen, setDiagModalOpen] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState({ status: 'idle', currentVersion: '1.0.6-beta' });
 
   function checkForUpdates() {
     setUpdateInfo((prev) => ({ ...prev, status: 'checking' }));
@@ -956,14 +1148,23 @@ export default function ClientApp() {
                       : 'menunggu sambungan ke laboratorium'}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  className="cw-ver-btn"
-                  onClick={() => setUpdateModalOpen(true)}
-                  title="Klik untuk info versi & periksa pembaruan">
-                  v{state.version || updateInfo.currentVersion || '1.0.3'}
-                  {updateInfo.status === 'ready' && <span className="cl-update-badge" />}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="cw-ver-btn"
+                    onClick={() => setDiagModalOpen(true)}
+                    title="Diagnostik Koneksi & Tautkan IP Superadmin Manual">
+                    <Wrench size={12} style={{ marginRight: 4 }} />Diagnostik
+                  </button>
+                  <button
+                    type="button"
+                    className="cw-ver-btn"
+                    onClick={() => setUpdateModalOpen(true)}
+                    title="Klik untuk info versi & edisi Beta/Tester">
+                    v{state.version || updateInfo.currentVersion || '1.0.6-beta'}
+                    {updateInfo.status === 'ready' && <span className="cl-update-badge" />}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -1028,6 +1229,11 @@ export default function ClientApp() {
           updateInfo={updateInfo}
           onCheckUpdates={checkForUpdates}
           onInstallUpdate={installUpdateNow}
+        />
+        <DiagnosticsModal
+          open={diagModalOpen}
+          onClose={() => setDiagModalOpen(false)}
+          state={state}
         />
       </div>
     );
@@ -1113,6 +1319,11 @@ export default function ClientApp() {
         onCheckUpdates={checkForUpdates}
         onInstallUpdate={installUpdateNow}
       />
+      <DiagnosticsModal
+        open={diagModalOpen}
+        onClose={() => setDiagModalOpen(false)}
+        state={state}
+      />
 
       {/*
           Papan mode ujian: bilah tipis di paling atas, bukan dialog.
@@ -1151,6 +1362,12 @@ export default function ClientApp() {
 
         <div className="rail-sp" />
 
+        <button className="rail-btn" title="Diagnostik Koneksi & Pemulihan Mandiri"
+          onClick={() => setDiagModalOpen(true)}>
+          <Wrench size={17} />
+          {!state.connected && <span className="rail-dot" />}
+        </button>
+
         <button className="rail-btn" title="Tentang Retriva & Pembaruan"
           onClick={() => setUpdateModalOpen(true)}>
           <Info size={18} />
@@ -1179,8 +1396,8 @@ export default function ClientApp() {
             type="button"
             className={`cl-chip cl-version-chip${updateInfo.status === 'ready' ? ' has-update' : ''}`}
             onClick={() => setUpdateModalOpen(true)}
-            title="Klik untuk info versi & periksa pembaruan">
-            <span>v{state.version || updateInfo.currentVersion || '1.0.3'}</span>
+            title="Klik untuk info versi & edisi Beta/Tester">
+            <span>v{state.version || updateInfo.currentVersion || '1.0.6-beta'}</span>
             {updateInfo.status === 'ready' && <span className="cl-update-badge" />}
           </button>
           <div className="sp" />

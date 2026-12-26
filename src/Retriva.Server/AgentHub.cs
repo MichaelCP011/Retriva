@@ -105,6 +105,7 @@ public sealed class AgentHub(
             log.LogWarning("Pendaftaran {UnitId} dari {Ip} ditolak: {Reason}",
                 unitId, request.IpAddress, reason);
             activity.Write("system", "enrollment.rejected", request.UnitId, reason);
+            registry.RecordRejectedAttempt(request, unitId, reason);
 
             return Task.FromResult(new RegisterResponse { Accepted = false, RejectReason = reason });
         }

@@ -169,20 +169,10 @@ public sealed class LockOverlay : Window
     /// </summary>
     private void ExcludeFromScreenCapture()
     {
-        try
-        {
-            var handle = new WindowInteropHelper(this).Handle;
-            if (handle == IntPtr.Zero) { Diagnostic?.Invoke("handle jendela belum ada"); return; }
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) { Diagnostic?.Invoke("handle jendela belum ada"); return; }
 
-            var ok = SetWindowDisplayAffinity(handle, WDA_EXCLUDEFROMCAPTURE);
-            Diagnostic?.Invoke(ok
-                ? "overlay dikecualikan dari tangkapan layar"
-                : $"pengecualian tangkapan layar gagal (error {Marshal.GetLastWin32Error()})");
-        }
-        catch (EntryPointNotFoundException)
-        {
-            Diagnostic?.Invoke("Windows terlalu lama untuk WDA_EXCLUDEFROMCAPTURE");
-        }
+        Diagnostic?.Invoke(Retriva.Media.CaptureExclusion.Apply(handle));
     }
 
     private void EnableClickThrough()

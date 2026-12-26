@@ -181,9 +181,9 @@ public static class Installer
             },
             undo: () => SystemActions.DeleteService(SetupProfile.ServiceName));
 
-        plan.Add("Membersihkan autostart klien",
-            apply: () => SystemActions.ClearClientAutostart(ClientRunValue),
-            undo: null);
+        plan.Add("Mendaftarkan autostart Retriva Client saat login",
+            apply: () => SystemActions.SetClientAutostart(ClientRunValue, $"\"{clientExe}\""),
+            undo: () => SystemActions.ClearClientAutostart(ClientRunValue));
 
         plan.Add("Menjalankan layanan",
             apply: () => SystemActions.StartService(SetupProfile.ServiceName),

@@ -33,6 +33,7 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
 
     public bool ClientConnected => _pipe?.IsConnected == true;
     public string? WindowsUser { get; private set; }
+    public string? ClientVersion { get; private set; }
     public string? UserDocumentsDirectory { get; private set; }
     public string? StudentNim { get; private set; }
     public string? StudentName { get; private set; }
@@ -77,6 +78,12 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
     /// <summary>Pratinjau layar berkala dari klien di sesi pengguna.</summary>
     public event Action<ScreenThumbnailReport>? ThumbnailReceived;
 
+    /// <summary>Permintaan pengaturan IP koordinator manual dari klien.</summary>
+    public event Action<SetCoordinatorEndpoint>? SetEndpointReceived;
+
+    /// <summary>Permintaan pemulihan mandiri dari klien.</summary>
+    public event Action<RunLocalSelfHeal>? SelfHealReceived;
+
     /// <summary>
     /// Aturan akses terakhir yang diketahui koordinator.
     ///
@@ -94,6 +101,9 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
     public string FileInbox { get; set; } = "";
     public string? LabName { get; set; }
     public string UnitId { get; set; } = "";
+    public string? ConsoleEndpoint { get; set; }
+    public string? LastError { get; set; }
+    public string AgentVersion { get; set; } = "";
 
     /// <summary>Memperbarui aturan dan meneruskannya bila klien sedang tersambung.</summary>
     public async Task SetPolicyAsync(AccessPolicy policy)
@@ -113,6 +123,24 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
             Policy = Policy,
             FileInbox = FileInbox,
             LabName = LabName,
+            ConsoleEndpoint = ConsoleEndpoint,
+            LastError = LastError,
+            AgentVersion = AgentVersion,
+        });
+    }
+
+    /// <summary>Mendorong pembaruan status diagnostik agent ke klien.</summary>
+    public async Task SendDiagnosticsAsync(bool consoleConnected)
+    {
+        if (!ClientConnected) return;
+        await SendAsync(new AgentDiagnosticsUpdate
+        {
+            UnitId = UnitId,
+            ConsoleConnected = consoleConnected,
+            ConsoleEndpoint = ConsoleEndpoint,
+            LabName = LabName,
+            LastError = LastError,
+            AgentVersion = AgentVersion,
         });
     }
 
@@ -157,6 +185,9 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
                     Policy = Policy,
                     FileInbox = FileInbox,
                     LabName = LabName,
+                    ConsoleEndpoint = ConsoleEndpoint,
+                    LastError = LastError,
+                    AgentVersion = AgentVersion,
                 });
 
                 await readTask;
@@ -169,6 +200,7 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
             finally
             {
                 WindowsUser = null;
+                ClientVersion = null;
                 UserDocumentsDirectory = null;
                 StudentNim = null;
 
@@ -242,6 +274,7 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
             {
                 case ClientHello hello:
                     WindowsUser = hello.WindowsUser;
+                    ClientVersion = hello.ClientVersion;
                     UserDocumentsDirectory = hello.DocumentsDirectory;
                     log.LogInformation("Klien sesi {Session} milik {User} (versi {Version}, docs: {Docs})",
                         hello.SessionId, hello.WindowsUser, hello.ClientVersion, hello.DocumentsDirectory ?? "(bawaan)");
@@ -304,6 +337,16 @@ public sealed class SessionBridge(ILogger log) : IAsyncDisposable
 
                 case ScreenThumbnailReport thumb:
                     ThumbnailReceived?.Invoke(thumb);
+                    break;
+
+                case SetCoordinatorEndpoint setEp:
+                    log.LogInformation("Permintaan perubahan endpoint koordinator dari klien: {Host}", setEp.HostOrUrl);
+                    SetEndpointReceived?.Invoke(setEp);
+                    break;
+
+                case RunLocalSelfHeal heal:
+                    log.LogInformation("Permintaan pemulihan mandiri (self-heal) dari klien (reset={Reset})", heal.ResetCredentials);
+                    SelfHealReceived?.Invoke(heal);
                     break;
             }
         }

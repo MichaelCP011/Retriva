@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Power, Moon, LockKey, LockKeyOpen, Broadcast, Funnel, CursorClick,
-  ArrowClockwise, XCircle, CheckCircle, Warning, X, WarningDiamond,
+  ArrowClockwise, XCircle, CheckCircle, Warning, X, WarningDiamond, Wrench,
 } from '@phosphor-icons/react';
 import { send, isHosted } from '../bridge';
 import { sinceLabel } from '../format';
@@ -43,8 +43,8 @@ const ACTIONS = [
   { id: 'unlockAll',   Icon: LockKeyOpen,    label: 'Buka semua',  needs: 'LockScreen' },
 ];
 
-export default function Dashboard({ units, thumbs = {}, activity = [], batch = null,
-  onDismissBatch, onOpenUnit, onGoShare, can = () => true, settings = null }) {
+export default function Dashboard({ units, rejectedUnits = [], thumbs = {}, activity = [], batch = null,
+  onDismissBatch, onOpenUnit, onGoShare, onGoTroubleshooting, can = () => true, settings = null }) {
   const [pending, setPending] = useState(null);
 
   // Label "terakhir terlihat" harus terus berjalan meski tidak ada data baru.
@@ -57,6 +57,9 @@ export default function Dashboard({ units, thumbs = {}, activity = [], batch = n
   const count = (s) => units.filter((u) => u.status === s).length;
 
   const onlineCount = units.filter((u) => u.status !== 'Offline').length;
+  const degradedUnits = units.filter(
+    (u) => u.status !== 'Offline' && (u.clientConnected === false || u.screenCaptureOk === false || (u.issues?.length ?? 0) > 0),
+  );
 
   function run(a) {
     if (a.confirm) { setPending(a); return; }
@@ -122,6 +125,42 @@ export default function Dashboard({ units, thumbs = {}, activity = [], batch = n
             )}
           </div>
           <button className="icon-btn" onClick={onDismissBatch}><X size={12} /></button>
+        </div>
+      )}
+
+      {(degradedUnits.length > 0 || rejectedUnits.length > 0) && (
+        <div
+          className="notice"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            borderColor: 'rgba(245, 158, 11, 0.45)',
+            background: 'rgba(245, 158, 11, 0.08)',
+          }}>
+          <Wrench size={16} style={{ color: '#f59e0b', flexShrink: 0 }} />
+          <div style={{ flex: 1, fontSize: 12 }}>
+            {degradedUnits.length > 0 && (
+              <span>
+                <b>{degradedUnits.length} unit aktif</b> mengalami masalah fitur parsial (misal klien sesi desktop tertutup: {degradedUnits.slice(0, 4).map((u) => u.unitId).join(', ')}{degradedUnits.length > 4 ? '…' : ''}).{' '}
+              </span>
+            )}
+            {rejectedUnits.length > 0 && (
+              <span>
+                <b>{rejectedUnits.length} PC</b> gagal masuk karena penolakan token ({rejectedUnits.map((r) => r.unitId).join(', ')}).
+              </span>
+            )}
+          </div>
+          {can('ManageUnits') && degradedUnits.length > 0 && (
+            <button className="btn btn-sm" onClick={() => send('repairAllUnits')}>
+              <Wrench size={13} />Perbaiki Otomatis
+            </button>
+          )}
+          {onGoTroubleshooting && (
+            <button className="btn btn-primary btn-sm" onClick={onGoTroubleshooting}>
+              Buka Troubleshooting
+            </button>
+          )}
         </div>
       )}
 
@@ -223,7 +262,19 @@ export default function Dashboard({ units, thumbs = {}, activity = [], batch = n
                 <div className="unit-meta">
                   {unitSubLabel(u) ? `${unitSubLabel(u)} · ` : ''}{u.ipAddress} · {sinceLabel(u.lastSeen)}
                 </div>
+                {u.status !== 'Offline' && u.clientConnected === false && (
+                  <div className="unit-meta" style={{ color: '#f59e0b', fontWeight: 600, display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <Warning size={11} weight="fill" /> Klien sesi mati · fitur parsial
+                  </div>
+                )}
                 <div className="unit-actions">
+                  {u.status !== 'Offline' && u.clientConnected === false && can('ManageUnits') && (
+                    <button className="icon-btn" title="Perbaiki unit (hidupkan ulang RetrivaClient)"
+                      style={{ color: '#f59e0b' }}
+                      onClick={(e) => { e.stopPropagation(); send('repairUnit', { unitId: u.unitId, restartClient: true }); }}>
+                      <Wrench size={13} />
+                    </button>
+                  )}
                   {can('LockScreen') && (
                     <button className="icon-btn" title="Kunci layar"
                       onClick={(e) => { e.stopPropagation(); send('lock', { unitId: u.unitId }); }}>

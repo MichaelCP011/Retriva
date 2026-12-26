@@ -8,7 +8,7 @@ import { send } from '../bridge';
 export default function AboutModal({
   open,
   onClose,
-  appVersion = '1.0.3',
+  appVersion = '1.0.6-beta',
   role = 'Superadmin',
   labName = 'Laboratorium Information Retrieval',
   updateInfo,
@@ -163,15 +163,34 @@ export default function AboutModal({
           }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px' }}>
               <span style={{ color: 'var(--ink-muted)' }}>Versi Aplikasi</span>
-              <span className="mono" style={{
-                fontWeight: 600,
-                fontSize: '11.5px',
-                padding: '1px 6px',
-                borderRadius: 'var(--r-sm)',
-                background: 'var(--surface-3)',
-                color: 'var(--ink)',
-              }}>
-                v{appVersion}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span className="mono" style={{
+                  fontWeight: 600,
+                  fontSize: '11.5px',
+                  padding: '1px 6px',
+                  borderRadius: 'var(--r-sm)',
+                  background: 'var(--surface-3)',
+                  color: 'var(--ink)',
+                }}>
+                  v{appVersion}
+                </span>
+                <span className="mono" style={{
+                  fontWeight: 700,
+                  fontSize: '10px',
+                  padding: '1px 6px',
+                  borderRadius: 'var(--r-sm)',
+                  background: 'rgba(245, 158, 11, 0.16)',
+                  border: '1px solid rgba(245, 158, 11, 0.45)',
+                  color: '#fbbf24',
+                }}>
+                  BETA · TESTER
+                </span>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px' }}>
+              <span style={{ color: 'var(--ink-muted)' }}>Edisi Rilis</span>
+              <span className="mono" style={{ fontSize: '11.5px', color: '#fbbf24', fontWeight: 600 }}>
+                Eksklusif Beta / Tester (Screen Capture Aktif)
               </span>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px' }}>
@@ -186,6 +205,22 @@ export default function AboutModal({
                 {labName}
               </span>
             </div>
+          </div>
+
+          {/* Beta / Tester Exclusive Notice */}
+          <div style={{
+            background: 'rgba(245, 158, 11, 0.08)',
+            border: '1px solid rgba(245, 158, 11, 0.35)',
+            borderRadius: 'var(--r)',
+            padding: '10px 13px',
+            fontSize: '11.5px',
+            lineHeight: 1.5,
+            color: 'var(--ink-muted)',
+          }}>
+            <b style={{ color: '#fbbf24', display: 'block', marginBottom: 2 }}>
+              Mode Beta / Tester Eksklusif Aktif
+            </b>
+            Pada versi ini, fitur penyembunyian jendela dari tangkapan layar (<i>Capture Exclusion</i>) dinonaktifkan sementara agar seluruh jendela dapat direkam (<i>screen record</i>) dan diambil tangkapan layarnya (<i>screenshot</i>) untuk keperluan demonstrasi &amp; dokumentasi.
           </div>
 
           {/* Updates Area */}

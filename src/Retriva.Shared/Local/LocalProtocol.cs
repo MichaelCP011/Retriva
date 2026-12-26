@@ -37,6 +37,8 @@ public static class LocalProtocol
 [JsonDerivedType(typeof(BroadcastStats),    "broadcast.stats")]
 [JsonDerivedType(typeof(ExamObservation),  "exam.observed")]
 [JsonDerivedType(typeof(ScreenThumbnailReport), "screen.thumbnail")]
+[JsonDerivedType(typeof(SetCoordinatorEndpoint), "diag.set_endpoint")]
+[JsonDerivedType(typeof(RunLocalSelfHeal),       "diag.self_heal")]
 public abstract record ClientMessage
 {
     public DateTimeOffset SentAt { get; init; } = DateTimeOffset.UtcNow;
@@ -170,6 +172,23 @@ public sealed record ScreenThumbnailReport : ClientMessage
     public required int Height { get; init; }
 }
 
+/// <summary>
+/// Mengatur alamat IP / endpoint koordinator (Superadmin) secara manual dari UI klien
+/// ketika multicast/penemuan otomatis terhalang jaringan lab.
+/// </summary>
+public sealed record SetCoordinatorEndpoint : ClientMessage
+{
+    public required string HostOrUrl { get; init; }
+    public string? EnrollmentSecret { get; init; }
+    public bool ClearToken { get; init; }
+}
+
+/// <summary>Meminta agent menjalankan pemulihan koneksi mandiri dari sisi klien.</summary>
+public sealed record RunLocalSelfHeal : ClientMessage
+{
+    public bool ResetCredentials { get; init; }
+}
+
 /* ---------------- Agent → Klien ---------------- */
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "$msg")]
@@ -190,6 +209,7 @@ public sealed record ScreenThumbnailReport : ClientMessage
 [JsonDerivedType(typeof(ApplyAccessPolicy),  "policy.apply")]
 [JsonDerivedType(typeof(BeginExamWatch),     "exam.begin")]
 [JsonDerivedType(typeof(EndExamWatch),       "exam.end")]
+[JsonDerivedType(typeof(AgentDiagnosticsUpdate), "diag.update")]
 public abstract record SessionMessage
 {
     public Guid CommandId { get; init; } = Guid.NewGuid();
@@ -226,6 +246,20 @@ public sealed record AgentWelcome : SessionMessage
     /// </summary>
     public string FileInbox { get; init; } = "";
     public string? LabName { get; init; }
+    public string? ConsoleEndpoint { get; init; }
+    public string? LastError { get; init; }
+    public string AgentVersion { get; init; } = "";
+}
+
+/// <summary>Pembaruan status diagnostik agent secara langsung ke klien.</summary>
+public sealed record AgentDiagnosticsUpdate : SessionMessage
+{
+    public required string UnitId { get; init; }
+    public required bool ConsoleConnected { get; init; }
+    public string? ConsoleEndpoint { get; init; }
+    public string? LabName { get; init; }
+    public string? LastError { get; init; }
+    public string AgentVersion { get; init; } = "";
 }
 
 /// <summary>

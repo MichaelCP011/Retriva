@@ -102,6 +102,8 @@ public sealed class ClientShell : ChromeWindow
     public Action? SignOutRequested;
     public Action<string>? ChatSendRequested;
     public Action<bool>? HelpToggleRequested;
+    public Action<string, string?, bool>? SetCoordinatorRequested;
+    public Action<bool>? SelfHealRequested;
 
     public Action<string>? Diagnostic;
     public event Action? Ready;
@@ -373,6 +375,17 @@ public sealed class ClientShell : ChromeWindow
                 }
                 break;
 
+            case "setCoordinatorIp":
+                if (!string.IsNullOrWhiteSpace(msg.Host))
+                {
+                    SetCoordinatorRequested?.Invoke(msg.Host.Trim(), msg.EnrollmentSecret, msg.ClearToken ?? false);
+                }
+                break;
+
+            case "runSelfHeal":
+                SelfHealRequested?.Invoke(msg.ResetCredentials ?? false);
+                break;
+
             default:
                 Debug.WriteLine($"[klien] jenis pesan belum ditangani: {msg.Type}");
                 break;
@@ -573,11 +586,17 @@ public sealed class ClientShell : ChromeWindow
     }
 
     public void PushState(bool connected, string? unitId, bool requireLogin,
-                          bool allowGuest, string? windowsUser, string? teacher = null, string? labName = null) =>
+                          bool allowGuest, string? windowsUser, string? teacher = null, string? labName = null,
+                          bool consoleConnected = false, string? consoleEndpoint = null, string? lastError = null,
+                          string? agentVersion = null) =>
         Dispatcher.Invoke(() => Push(new
         {
             type = "state", connected, unitId, requireLogin, allowGuest, windowsUser, teacher, labName,
             version = RetrivaVersion.Current,
+            consoleConnected,
+            consoleEndpoint,
+            lastError,
+            agentVersion,
         }));
 
     public static void CleanLegacyUnitName()
@@ -862,5 +881,9 @@ public sealed class ClientShell : ChromeWindow
         /// Mahasiswa yang membukanya sendiri tetap dapat berpindah aplikasi.
         /// </summary>
         public bool? OnTop { get; init; }
+        public string? Host { get; init; }
+        public string? EnrollmentSecret { get; init; }
+        public bool? ClearToken { get; init; }
+        public bool? ResetCredentials { get; init; }
     }
 }

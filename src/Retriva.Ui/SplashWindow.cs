@@ -71,7 +71,13 @@ public sealed class SplashWindow : Window
         var markElement = BuildLogoMark(assetFolder);
         contentStack.Children.Add(markElement);
 
-        // Title: RETRIVA
+        // Title: RETRIVA + BETA · TESTER
+        var brandRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Margin = new Thickness(0, 8, 0, 0),
+        };
         var brandText = new TextBlock
         {
             Text = "RETRIVA",
@@ -79,10 +85,29 @@ public sealed class SplashWindow : Window
             FontSize = 16,
             FontWeight = FontWeights.Bold,
             Foreground = Brushes.White,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 8, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
         };
-        contentStack.Children.Add(brandText);
+        var betaBadge = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(0x2E, 0xF5, 0x9E, 0x0B)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x88, 0xF5, 0x9E, 0x0B)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Padding = new Thickness(5, 1, 5, 1),
+            Margin = new Thickness(7, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = "BETA · TESTER",
+                FontFamily = new FontFamily("Consolas, Segoe UI"),
+                FontSize = 8.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24)),
+            },
+        };
+        brandRow.Children.Add(brandText);
+        brandRow.Children.Add(betaBadge);
+        contentStack.Children.Add(brandRow);
 
         // Role Badge (e.g. SUPERADMIN · KOORDINATOR LAB)
         var roleText = new TextBlock

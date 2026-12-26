@@ -56,6 +56,7 @@ public static class Prerequisites
             Administrator(),
             Architecture(),
             WindowsVersion(),
+            WebView2Installed(),
             DiskSpace(),
             CoordinatorReachable(coordinatorHost, coordinatorPort, isUpdate),
             WakeOnLan(),
@@ -117,6 +118,37 @@ public static class Prerequisites
                 $"terdeteksi Windows 10 build {v.Build} — berjalan, tetapi belum diuji selengkap Windows 11");
 
         return new Check("Windows 11", CheckState.Fail, $"versi {v} terlalu lama");
+    }
+
+    private static Check WebView2Installed()
+    {
+        try
+        {
+            const string clientGuid = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+            string[] paths =
+            [
+                $@"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{clientGuid}",
+                $@"SOFTWARE\Microsoft\EdgeUpdate\Clients\{clientGuid}",
+            ];
+
+            foreach (var p in paths)
+            {
+                using var hklm = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(p);
+                if (hklm?.GetValue("pv") is string v1 && !string.IsNullOrWhiteSpace(v1) && v1 != "0.0.0.0")
+                    return new Check("Microsoft Edge WebView2", CheckState.Pass, $"versi {v1}");
+
+                using var hkcu = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(p);
+                if (hkcu?.GetValue("pv") is string v2 && !string.IsNullOrWhiteSpace(v2) && v2 != "0.0.0.0")
+                    return new Check("Microsoft Edge WebView2", CheckState.Pass, $"versi {v2} (per-user)");
+            }
+
+            return new Check("Microsoft Edge WebView2", CheckState.Warn,
+                "belum terdeteksi di registry — antarmuka Retriva membutuhkan WebView2 Runtime");
+        }
+        catch (Exception ex)
+        {
+            return new Check("Microsoft Edge WebView2", CheckState.Unknown, ex.Message);
+        }
     }
 
     private static Check DiskSpace()

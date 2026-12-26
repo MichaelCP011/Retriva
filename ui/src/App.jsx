@@ -15,12 +15,14 @@ import NetworkMap from './views/NetworkMap';
 import ExamMode from './views/ExamMode';
 import Panels from './views/Panels';
 import Settings from './views/Settings';
+import Troubleshooting from './views/Troubleshooting';
 import AboutModal from './components/AboutModal';
 
 export default function App() {
   const [view, setView] = useState('dashboard');
   const [aboutOpen, setAboutOpen] = useState(false);
   const [units, setUnits] = useState(() => (isHosted ? [] : mockUnits()));
+  const [rejectedUnits, setRejectedUnits] = useState([]);
   const [thumbs, setThumbs] = useState({});
   const [activity, setActivity] = useState([]);
   const [settings, setSettings] = useState(null);
@@ -109,6 +111,12 @@ export default function App() {
   // dan yang salah selalu yang terlihat.
   const pendingPanels = panels.filter((p) => p.role === 'Pending').length;
 
+  // Hitungan unit yang mengalami masalah parsial (misal RetrivaClient mati di Session 1)
+  // ditambah unit yang gagal mendaftar / ditolak oleh koordinator.
+  const troubleshootingCount = rejectedUnits.length + units.filter(
+    (u) => u.status !== 'Offline' && (u.clientConnected === false || u.screenCaptureOk === false || (u.issues?.length ?? 0) > 0),
+  ).length;
+
   /*
     Pemeriksa wewenang, dipakai untuk menyembunyikan tombol yang akan ditolak.
 
@@ -144,6 +152,7 @@ export default function App() {
   useEffect(() => {
     if (!isHosted) return;
     const offUnits = on('units', (m) => setUnits(m.units ?? []));
+    const offRejected = on('rejectedUnits', (m) => setRejectedUnits(m.rejectedUnits ?? []));
     const offLink = on('linkStatus', (m) => setLink(m));
     const offPanels = on('panels', (m) => setPanels(m.panels ?? []));
     const offEnroll = on('enrollment', (m) => setEnrollment(m));
@@ -287,7 +296,7 @@ export default function App() {
     const offUpdateReady = on('updateReady', (m) =>
       setUpdateInfo((prev) => ({ ...prev, version: m.version, ready: true, installerPath: m.installerPath })));
     send('ready');
-    return () => { offUnits(); offLink(); offPanels(); offEnroll(); offLabs(); offSettings(); offActivity(); offThumb(); offToast(); offBatch(); offBc(); offSrc(); offInfo(); offBcState(); offEnd(); offExam(); offExamLine();
+    return () => { offUnits(); offRejected(); offLink(); offPanels(); offEnroll(); offLabs(); offSettings(); offActivity(); offThumb(); offToast(); offBatch(); offBc(); offSrc(); offInfo(); offBcState(); offEnd(); offExam(); offExamLine();
       offRemoteStart(); offRemoteFrame(); offRemoteEnd(); offHistory(); offChatMsg(); offReset();
       offPicked(); offStarted(); offProgress(); offFilesReset();
       offStaging(); offStagingFailed();
@@ -305,7 +314,7 @@ export default function App() {
   return (
     <div className="app">
       <IconRail view={view} onNavigate={setView} onOpenAbout={() => setAboutOpen(true)} />
-      <NavPanel badges={{ chat: pendingChat, panels: pendingPanels }} view={view} onNavigate={setView}
+      <NavPanel badges={{ chat: pendingChat, panels: pendingPanels, troubleshooting: troubleshootingCount }} view={view} onNavigate={setView}
         onOpenAbout={() => setAboutOpen(true)}
         unitCount={units.length} online={online} labName={link?.labName ?? settings?.labName} can={can}
         panelRole={link?.ready ? link.role : (link?.hostsLab ? 'Superadmin' : 'Admin')} appVersion={settings?.appVersion} />
@@ -338,10 +347,11 @@ export default function App() {
         </div>
 
         {view === 'dashboard' && (
-          <Dashboard units={units} thumbs={thumbs} activity={activity} batch={batch} can={can}
+          <Dashboard units={units} rejectedUnits={rejectedUnits} thumbs={thumbs} activity={activity} batch={batch} can={can}
             settings={settings}
             onDismissBatch={() => setBatch(null)}
-            onOpenUnit={openUnit} onGoShare={() => setView('screenshare')} />
+            onOpenUnit={openUnit} onGoShare={() => setView('screenshare')}
+            onGoTroubleshooting={() => setView('troubleshooting')} />
         )}
         {view === 'screenshare' && (
           <ScreenShare units={units} broadcasting={broadcasting} setBroadcasting={setBroadcasting}
@@ -364,6 +374,9 @@ export default function App() {
             onForget={(path) => setPicked((prev) => prev.filter((f) => f.path !== path))} />
         )}
         {view === 'network'  && <NetworkMap units={units} />}
+        {view === 'troubleshooting' && (
+          <Troubleshooting units={units} rejectedUnits={rejectedUnits} can={can} settings={settings} />
+        )}
         {view === 'exam'     && <ExamMode units={units} exam={exam} timeline={examTimeline} can={can} />}
         {view === 'panels'   && <Panels panels={panels} enrollment={enrollment} link={link} labs={labs} />}
         {view === 'settings' && <Settings units={units} settings={settings} updateInfo={updateInfo} can={can} />}

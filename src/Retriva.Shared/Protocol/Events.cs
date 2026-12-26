@@ -124,6 +124,18 @@ public sealed record HeartbeatReport
     /// yang menyiarkan ke empat puluh PC akan melihat angka 1.
     /// </summary>
     public long BroadcastFrames { get; init; }
+
+    /// <summary>True bila RetrivaClient di sesi desktop pengguna sedang terhubung lewat Named Pipe.</summary>
+    public bool ClientConnected { get; init; }
+
+    /// <summary>Versi RetrivaClient yang sedang berjalan di sesi pengguna.</summary>
+    public string? ClientVersion { get; init; }
+
+    /// <summary>True bila tangkapan layar (GDI/pratinjau) di unit ini berhasil.</summary>
+    public bool ScreenCaptureOk { get; init; } = true;
+
+    /// <summary>Daftar kode masalah/diagnostik yang terdeteksi secara otomatis oleh agent di unit ini.</summary>
+    public string[] Issues { get; init; } = [];
 }
 
 /// <summary>Pratinjau kecil untuk grid dashboard. Sengaja JPEG, bukan video.</summary>

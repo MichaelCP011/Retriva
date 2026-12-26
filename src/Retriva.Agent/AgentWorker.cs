@@ -62,6 +62,10 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
     /// dimiliki admin: mahasiswa ini tadi sedang membuka apa?
     /// </summary>
     private byte[] _lastThumbnail = [];
+    private DateTimeOffset _lastThumbnailAt = DateTimeOffset.MinValue;
+    private bool _screenCaptureOk = true;
+    private string? _lastError;
+    private CancellationTokenSource? _reconnectCts;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -119,11 +123,15 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
 
         // Penolakan sematan sertifikat dicetak lengkap. Tanpa ini ia keluar
         // sebagai galat SSL generik yang tidak menyebut sidik jari sama sekali.
-        CertificatePin.Mismatch += (expected, actual) => log.LogError(
-            "Sidik jari sertifikat TIDAK COCOK.\n  diharapkan : {Expected}\n  diterima   : {Actual}\n"
-          + "  Konsol kemungkinan menerbitkan sertifikat baru. Hapus "
-          + "ConsoleCertificateThumbprint di agent.json agar diambil ulang.",
-            expected, actual);
+        CertificatePin.Mismatch += (expected, actual) =>
+        {
+            _lastError = $"Sidik jari sertifikat TLS tidak cocok (diharapkan {expected[..Math.Min(12, expected.Length)]}…, diterima {actual[..Math.Min(12, actual.Length)]}…)";
+            log.LogError(
+                "Sidik jari sertifikat TIDAK COCOK.\n  diharapkan : {Expected}\n  diterima   : {Actual}\n"
+              + "  Konsol kemungkinan menerbitkan sertifikat baru. Hapus "
+              + "ConsoleCertificateThumbprint di agent.json agar diambil ulang.",
+                expected, actual);
+        };
 
         // Jembatan ke sesi pengguna. Layanan tidak dapat menampilkan jendela
         // maupun menyuntikkan input, jadi seluruh fitur visual dijalankan klien.
@@ -132,6 +140,8 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
             // Diselesaikan SEKALI di sini, lalu dipakai kedua sisi. Menyelesaikan
             // ulang di klien berarti dua rumus yang harus tetap sama selamanya.
             FileInbox = FileDownloader.ResolveInbox(_config.FileInboxDirectory, null, log),
+            AgentVersion = RetrivaVersion.Current,
+            ConsoleEndpoint = _config.ConsoleEndpoints.FirstOrDefault(),
         };
         _session.AckReceived += OnClientAck;
         _session.ClientHelloReceived += hello =>
@@ -188,6 +198,8 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
         _session.ThumbnailReceived += async thumb =>
         {
             _lastThumbnail = thumb.JpegData;
+            _lastThumbnailAt = DateTimeOffset.UtcNow;
+            _screenCaptureOk = thumb.JpegData.Length > 0;
             if (_connection is { State: HubConnectionState.Connected })
             {
                 try
@@ -205,6 +217,74 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
                     log.LogDebug("Pengiriman pratinjau dari klien gagal: {Message}", ex.Message);
                 }
             }
+        };
+
+        _session.SetEndpointReceived += req =>
+        {
+            var raw = req.HostOrUrl.Trim();
+            if (string.IsNullOrWhiteSpace(raw)) return;
+
+            var host = HostFromEndpoint(raw) ?? raw;
+            var port = _config.ConsolePort > 0 ? _config.ConsolePort : 8443;
+            if (Uri.TryCreate(raw, UriKind.Absolute, out var u) && u.Port > 0)
+                port = u.Port;
+            else if (raw.Contains(':') && int.TryParse(raw[(raw.LastIndexOf(':') + 1)..], out var p) && p > 0)
+                port = p;
+
+            log.LogInformation("Mengatur endpoint koordinator manual dari klien: {Host}:{Port}", host, port);
+            var probed = LabRediscovery.ProbeHost(host, port, timeoutMs: 1500);
+            if (probed is not null)
+            {
+                _config.ConsoleCertificateThumbprint = probed.Thumbprint;
+                _activeThumbprint = probed.Thumbprint;
+                _session.LabName = probed.LabName;
+            }
+            else
+            {
+                _config.ConsoleCertificateThumbprint = "";
+                _activeThumbprint = null;
+            }
+
+            _config.ConsolePort = port;
+            _activePort = port;
+            _config.ConsoleEndpoints.RemoveAll(x => string.Equals(HostFromEndpoint(x) ?? x, host, StringComparison.OrdinalIgnoreCase));
+            _config.ConsoleEndpoints.Insert(0, host);
+
+            if (!string.IsNullOrWhiteSpace(req.EnrollmentSecret))
+                _config.EnrollmentSecret = req.EnrollmentSecret.Trim();
+            if (req.ClearToken)
+            {
+                _config.DeviceToken = null;
+                _config.LabTokens.Clear();
+            }
+
+            try { ConfigStore.Save(RetrivaPaths.AgentConfigFile, _config); }
+            catch (Exception ex) { log.LogWarning("Gagal menyimpan agent.json: {Message}", ex.Message); }
+
+            _lastError = null;
+            _session.ConsoleEndpoint = $"{host}:{port}";
+            _session.LastError = null;
+            _ = _session.SendDiagnosticsAsync(_connection?.State == HubConnectionState.Connected);
+            try { _reconnectCts?.Cancel(); } catch { }
+        };
+
+        _session.SelfHealReceived += req =>
+        {
+            log.LogInformation("Menjalankan pemulihan mandiri lokal atas permintaan klien (resetCredentials={Reset})", req.ResetCredentials);
+            if (req.ResetCredentials)
+            {
+                _config.ConsoleCertificateThumbprint = "";
+                _config.DeviceToken = null;
+                _config.EnrollmentSecret = "";
+                _config.LabTokens.Clear();
+                _activeThumbprint = null;
+                try { ConfigStore.Save(RetrivaPaths.AgentConfigFile, _config); }
+                catch (Exception ex) { log.LogWarning("Gagal menyimpan agent.json saat self-heal: {Message}", ex.Message); }
+            }
+            _lastError = null;
+            _session.LastError = null;
+            _ = _session.SendDiagnosticsAsync(_connection?.State == HubConnectionState.Connected);
+            try { _reconnectCts?.Cancel(); } catch { }
         };
 
         _session.HelpReceived += raised =>
@@ -267,41 +347,79 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
         };
         _session.Start(_unitId, () => _connection?.State == HubConnectionState.Connected);
         _ = Task.Run(() => PeriodicUpdateCheckerAsync(stoppingToken), stoppingToken);
+        _ = Task.Run(() => EnsureClientWatchdogAsync(stoppingToken), stoppingToken);
 
         var attempt = 0;
         string? dynamicThumbprint = _config.ConsoleCertificateThumbprint;
-        int dynamicPort = _config.ConsolePort;
+        int dynamicPort = _config.ConsolePort > 0 ? _config.ConsolePort : 8443;
 
         while (!stoppingToken.IsCancellationRequested)
         {
             var connected = false;
+            _reconnectCts?.Dispose();
+            _reconnectCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            var loopCt = _reconnectCts.Token;
 
-            // 1. Coba sambungkan ke endpoint yang sudah diketahui bila ada dan sidik jarinya tersedia
-            if (_config.ConsoleEndpoints.Count > 0 && !string.IsNullOrWhiteSpace(dynamicThumbprint))
+            if (!string.IsNullOrWhiteSpace(_config.ConsoleCertificateThumbprint))
+                dynamicThumbprint = _config.ConsoleCertificateThumbprint;
+            if (_config.ConsolePort > 0)
+                dynamicPort = _config.ConsolePort;
+
+            // 1. Coba sambungkan ke endpoint yang sudah diketahui bila ada
+            if (_config.ConsoleEndpoints.Count > 0)
             {
                 foreach (var endpoint in _config.ConsoleEndpoints.ToList())
                 {
                     if (stoppingToken.IsCancellationRequested) return;
+                    if (loopCt.IsCancellationRequested) break;
+
+                    var host = HostFromEndpoint(endpoint) ?? endpoint;
+                    if (string.IsNullOrWhiteSpace(dynamicThumbprint))
+                    {
+                        var probed = LabRediscovery.ProbeHost(host, dynamicPort, timeoutMs: 800);
+                        if (probed is not null)
+                        {
+                            dynamicThumbprint = probed.Thumbprint;
+                            dynamicPort = probed.Port;
+                        }
+                    }
+
+                    if (string.IsNullOrWhiteSpace(dynamicThumbprint)) continue;
+
                     try
                     {
-                        await RunAgainstAsync(endpoint, dynamicThumbprint, dynamicPort, stoppingToken);
+                        await RunAgainstAsync(endpoint, dynamicThumbprint, dynamicPort, loopCt);
                         connected = true;
                         attempt = 0;
                         break;
                     }
-                    catch (OperationCanceledException) { return; }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+                    catch (OperationCanceledException) { break; }
                     catch (Exception ex)
                     {
+                        _lastError = DescribeChain(ex);
+                        _session.LastError = _lastError;
+                        _ = _session.SendDiagnosticsAsync(false);
                         log.LogWarning("Gagal terhubung ke endpoint tersimpan {Endpoint}: {Chain}",
-                            endpoint, DescribeChain(ex));
+                            endpoint, _lastError);
+
+                        // Self-healing: bila sertifikat konsol berubah (mis. Superadmin diinstal ulang),
+                        // segarkan sidik jari dari host tersebut atau kosongkan agar dicari ulang.
+                        var refreshed = LabRediscovery.ProbeHost(host, dynamicPort, timeoutMs: 700);
+                        if (refreshed is not null && !string.Equals(refreshed.Thumbprint, dynamicThumbprint, StringComparison.OrdinalIgnoreCase))
+                        {
+                            log.LogInformation("[self-heal] Mendeteksi pembaruan sertifikat TLS di {Host}. Menyegarkan sidik jari...", host);
+                            dynamicThumbprint = refreshed.Thumbprint;
+                            _config.ConsoleCertificateThumbprint = refreshed.Thumbprint;
+                        }
                     }
                 }
             }
 
             // 2. Bila belum tersambung (karena berpindah jaringan/lab atau instalasi baru), cari Superadmin di jaringan lokal
-            if (!connected && !stoppingToken.IsCancellationRequested)
+            if (!connected && !stoppingToken.IsCancellationRequested && !loopCt.IsCancellationRequested)
             {
-                log.LogInformation("Mencari Superadmin di jaringan lokal (desentralisasi)...");
+                log.LogInformation("Mencari Superadmin di jaringan lokal (multicast UDP + fallback TCP subnet)...");
                 var discovered = await Task.Run(
                     () => LabRediscovery.FindAny(TimeSpan.FromSeconds(3), log),
                     stoppingToken);
@@ -321,25 +439,36 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
 
                     try
                     {
-                        await RunAgainstAsync(discovered.Host, dynamicThumbprint, dynamicPort, stoppingToken);
+                        await RunAgainstAsync(discovered.Host, dynamicThumbprint, dynamicPort, loopCt);
                         connected = true;
                         attempt = 0;
                     }
-                    catch (OperationCanceledException) { return; }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+                    catch (OperationCanceledException) { }
                     catch (Exception ex)
                     {
+                        _lastError = DescribeChain(ex);
+                        _session.LastError = _lastError;
+                        _ = _session.SendDiagnosticsAsync(false);
                         log.LogWarning("Gagal terhubung ke Superadmin {Host}:{Port}: {Chain}",
-                            discovered.Host, discovered.Port, DescribeChain(ex));
+                            discovered.Host, discovered.Port, _lastError);
                     }
+                }
+                else
+                {
+                    _lastError ??= "Superadmin belum ditemukan di jaringan lokal (periksa apakah Panel Admin sudah dibuka atau atur IP manual)";
+                    _session.LastError = _lastError;
+                    _ = _session.SendDiagnosticsAsync(false);
                 }
             }
 
-            if (!connected)
+            if (!connected && !loopCt.IsCancellationRequested)
             {
                 attempt++;
                 var delay = JitteredRetryPolicy.EndpointRetryDelay(attempt);
                 log.LogInformation("Belum terhubung ke Superadmin mana pun. Mencoba lagi dalam {Seconds:F0} detik...", delay.TotalSeconds);
-                await Task.Delay(delay, stoppingToken);
+                try { await Task.Delay(delay, loopCt); }
+                catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested) { }
             }
         }
     }
@@ -476,8 +605,13 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
         if (!await RegisterAsync(ct))
         {
             await _connection.StopAsync(ct);
-            return;
+            throw new InvalidOperationException(_lastError ?? "Pendaftaran unit ditolak oleh Superadmin");
         }
+
+        _lastError = null;
+        _session.ConsoleEndpoint = $"{_consoleHost}:{_activePort}";
+        _session.LastError = null;
+        await _session.SendDiagnosticsAsync(true);
 
         // Pratinjau berjalan di task terpisah dari heartbeat: selangnya berbeda,
         // dan pengambilan gambar yang tersendat tidak boleh ikut menunda denyut status.
@@ -493,6 +627,7 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
             {
                 try
                 {
+                    var issues = CollectCurrentIssues();
                     await _connection.SendAsync("Heartbeat", new HeartbeatReport
                     {
                         UnitId = _unitId,
@@ -509,6 +644,10 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
                         // menyimpulkannya sendiri: ia hanya meneruskan perintah
                         // membuka penonton dan tidak tahu apakah frame tiba.
                         BroadcastFrames = _session.BroadcastFrames,
+                        ClientConnected = _session.ClientConnected,
+                        ClientVersion = _session.ClientVersion,
+                        ScreenCaptureOk = _screenCaptureOk,
+                        Issues = issues,
                     }, ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -520,6 +659,7 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
             await Task.Delay(TimeSpan.FromSeconds(RetrivaProtocol.HeartbeatSeconds), ct);
         }
 
+        await _session.SendDiagnosticsAsync(false);
         log.LogWarning("Koneksi ke {Endpoint} berakhir", endpoint);
     }
 
@@ -599,14 +739,32 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
             WiredConnection = link.Wired,
             LinkSpeedMbps = link.SpeedMbps,
             NetworkAdapter = link.Adapter,
-            AgentVersion = typeof(AgentWorker).Assembly.GetName().Version?.ToString() ?? "1.0.0",
+            AgentVersion = RetrivaVersion.Current,
             EnrollmentSecret = string.IsNullOrWhiteSpace(tokenToSend) ? _config.EnrollmentSecret : null,
             DeviceToken = tokenToSend,
         }, ct);
 
         if (!response.Accepted)
         {
-            log.LogError("Pendaftaran ditolak: {Reason}", response.RejectReason);
+            var reason = response.RejectReason ?? "Ditolak";
+            _lastError = $"Pendaftaran ditolak Superadmin: {reason}";
+            _session.LastError = _lastError;
+            _ = _session.SendDiagnosticsAsync(false);
+            log.LogError("Pendaftaran ditolak: {Reason}", reason);
+
+            // Self-healing: bila ditolak karena token usang atau kode pendaftaran usang,
+            // bersihkan agar sambungan berikutnya dapat mendaftar secara bersih.
+            if (reason.Contains("Token", StringComparison.OrdinalIgnoreCase) ||
+                reason.Contains("Kode pendaftaran", StringComparison.OrdinalIgnoreCase))
+            {
+                log.LogWarning("[self-heal] Membersihkan token/kode pendaftaran usang agar unit dapat mendaftar ulang otomatis.");
+                _config.DeviceToken = null;
+                _config.EnrollmentSecret = "";
+                if (!string.IsNullOrWhiteSpace(_activeThumbprint))
+                    _config.LabTokens.Remove(_activeThumbprint);
+                try { ConfigStore.Save(RetrivaPaths.AgentConfigFile, _config); } catch { }
+            }
+
             return false;
         }
 
@@ -956,6 +1114,51 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
                 break;
             }
 
+            case RepairUnitCommand c:
+            {
+                log.LogInformation("Menjalankan perbaikan unit (RestartClient={Restart}, Diagnostics={Diag})",
+                    c.RestartClient, c.RunDiagnostics);
+
+                var actions = new List<string>();
+                if (c.RestartClient)
+                {
+                    foreach (var p in Process.GetProcessesByName("RetrivaClient"))
+                    {
+                        try { p.Kill(); p.WaitForExit(2000); } catch { }
+                        finally { p.Dispose(); }
+                    }
+                    await Task.Delay(500);
+                    var launched = ClientLauncher.EnsureRunning(log, force: true);
+                    actions.Add(launched ? "klien diluncurkan ulang" : "gagal meluncurkan klien (cek sesi login Windows)");
+                }
+                else if (!_session.ClientConnected)
+                {
+                    var launched = ClientLauncher.EnsureRunning(log, force: true);
+                    actions.Add(launched ? "klien dihidupkan" : "klien belum terhubung");
+                }
+
+                // Tunggu hingga 2 detik agar klien sempat tersambung ke Named Pipe
+                for (var i = 0; i < 10 && !_session.ClientConnected; i++)
+                    await Task.Delay(200);
+
+                if (c.RunDiagnostics)
+                {
+                    var issues = CollectCurrentIssues();
+                    actions.Add(issues.Length == 0
+                        ? "seluruh komponen sehat"
+                        : $"masalah tersisa: {string.Join(", ", issues)}");
+                }
+
+                if (c.ReconnectCoordinator)
+                {
+                    try { _reconnectCts?.Cancel(); actions.Add("menyambung ulang ke koordinator"); } catch { }
+                }
+
+                outcome = _session.ClientConnected ? CommandOutcome.Success : CommandOutcome.Failed;
+                detail = string.Join(" · ", actions);
+                break;
+            }
+
             case ClearChatCommand:
             {
                 var sent = await _session.SendAsync(new ClearChat
@@ -1165,6 +1368,62 @@ public sealed class AgentWorker(ILogger<AgentWorker> log) : BackgroundService
             // Periksa kembali setiap 2 jam
             await Task.Delay(TimeSpan.FromHours(2), stoppingToken);
         }
+    }
+
+    /// <summary>
+    /// Watchdog berkala yang memastikan RetrivaClient.exe selalu hidup di sesi desktop
+    /// interaktif pengguna. Tanpa ini, apabila PC baru menyala atau RetrivaClient tertutup,
+    /// unit akan tampak Online di Superadmin namun fitur Kunci Layar, Siaran, Kendali Jarak Jauh,
+    /// dan Ujian gagal karena jembatan sesi pengguna kosong.
+    /// </summary>
+    private async Task EnsureClientWatchdogAsync(CancellationToken stoppingToken)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (!_session.ClientConnected)
+                {
+                    ClientLauncher.EnsureRunning(log);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogDebug("Watchdog klien gagal: {Message}", ex.Message);
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+        }
+    }
+
+    /// <summary>
+    /// Menyusun daftar kode diagnostik untuk masalah yang terdeteksi pada unit saat ini.
+    /// </summary>
+    private string[] CollectCurrentIssues()
+    {
+        var list = new List<string>();
+
+        if (!_session.ClientConnected)
+        {
+            list.Add("CLIENT_DISCONNECTED");
+        }
+        else
+        {
+            if (!string.IsNullOrWhiteSpace(_session.ClientVersion) &&
+                !string.Equals(RetrivaVersion.Clean(_session.ClientVersion), RetrivaVersion.Clean(RetrivaVersion.Current), StringComparison.OrdinalIgnoreCase))
+            {
+                list.Add("VERSION_MISMATCH");
+            }
+        }
+
+        if (!_screenCaptureOk || (_session.ClientConnected && _lastThumbnailAt != DateTimeOffset.MinValue && (DateTimeOffset.UtcNow - _lastThumbnailAt) > TimeSpan.FromSeconds(25)))
+        {
+            list.Add("CAPTURE_STALE");
+        }
+
+        return [.. list];
     }
 
     /// <summary>Melapor ke konsol di luar siklus perintah, mis. saat terjadi
